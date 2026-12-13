@@ -1,6 +1,7 @@
-// Page logic: build info, and the relay driver card (flash and relay test). The kiosk card is ESP Web Tools' own button.
+// Page logic: build info, the kiosk's settings (the installer itself is ESP Web Tools' button) and the relay driver card.
 import { parseHex, flashAvr, checkClock, FlashError } from './avr-flash.js';
 import { RelayTester } from './relay-tester.js';
+import { KioskSetup, collect } from './provision.js';
 
 const $ = (selector) => document.querySelector(selector);
 const button = $('#flash-driver');
@@ -169,9 +170,99 @@ relayButtons.forEach((relay) => relay.addEventListener('click', () => {
   tester.set(Number(relay.dataset.relay), relay.getAttribute('aria-pressed') !== 'true');
 }));
 
+// ---- kiosk settings --------------------------------------------------------------------------------------------------
+const form = $('#kiosk-setup');
+const sendButton = $('#send-settings');
+const installButton = $('esp-web-install-button button');
+let sending = false;
+
+function status(text, state = '') {
+  const line = $('#setup-status');
+  line.textContent = text;
+  line.dataset.state = state;
+}
+
+// What the form asks to send; problems are written under their fields, and nothing is installed or sent while there is one.
+function readForm() {
+  const values = Object.fromEntries(new FormData(form));
+  const { settings, errors } = collect(values);
+  if (form.elements.bright.validity.badInput) errors.bright = 'From 20 to 100.';        // letters in a number field read as empty
+  if (values.oldpin && !/^\d{6}$/.test(values.oldpin)) errors.oldpin = 'The PIN is exactly 6 digits.';
+  form.querySelectorAll('.problem').forEach((el) => el.remove());
+  for (const field of form.elements) {
+    if (!field.name) continue;
+    field.toggleAttribute('aria-invalid', field.name in errors);
+    if (!(field.name in errors)) continue;
+    field.setAttribute('aria-invalid', 'true');
+    const problem = document.createElement('span');
+    problem.className = 'problem';
+    problem.textContent = errors[field.name];
+    field.parentElement.append(problem);
+  }
+  const ok = Object.keys(errors).length === 0;
+  installButton.disabled = sending || !ok;
+  sendButton.disabled = sending || !supported || !ok || settings.length === 0;
+  return { settings, pin: values.oldpin ?? '', ok };
+}
+
+async function sendSettings(port) {
+  const { settings, pin, ok } = readForm();
+  if (sending || !ok || !settings.length) return;
+  sending = true;
+  readForm();
+  for (const field of form.elements) field.disabled = true;
+  let result = null;
+  let problem = '';
+  try {
+    result = await new KioskSetup().send(port, settings, { pin, onStep: (text) => status(text) });
+  } catch (error) {
+    problem = portProblem(error);
+  } finally {
+    for (const field of form.elements) field.disabled = false;
+    sending = false;
+    readForm();
+  }
+  if (problem) return status(problem, 'error');
+  const wifiSent = settings.some(([key]) => key === 'ssid');
+  if (wifiSent && result.wifi !== 'ok') {
+    status('Settings saved, but the kiosk has not joined the Wi-Fi yet. Check the network name and password, and that it is a 2.4 GHz network.', 'warn');
+  } else {
+    status(`Settings saved on the kiosk${wifiSent ? ', and it is connected to the Wi-Fi' : ''}. Plug the IO3 wire back in.`, 'done');
+  }
+}
+
+// The installer is a window of its own that holds the port. Send the settings when it closes after a successful install.
+new MutationObserver((changes) => {
+  for (const dialog of changes.flatMap((change) => [...change.addedNodes])) {
+    if (dialog.nodeName !== 'EWT-INSTALL-DIALOG') continue;
+    let installed = false;
+    const watch = setInterval(() => { installed ||= dialog._installState?.state === 'finished'; }, 200);
+    status('');
+    dialog.addEventListener('closed', () => {
+      clearInterval(watch);
+      installed ||= dialog._installState?.state === 'finished';
+      const { settings, ok } = readForm();
+      if (!ok || !settings.length) return;
+      if (installed) sendSettings(dialog.port);
+      else status('The settings were not sent, because no install finished. To send them to a kiosk that already has this firmware, press “Send settings only”.', 'warn');
+    }, { once: true });
+  }
+}).observe(document.body, { childList: true });
+
+sendButton.addEventListener('click', async () => {
+  let port;
+  try { port = await navigator.serial.requestPort(); } catch { return; }      // the port dialog was closed
+  await sendSettings(port);
+});
+form.addEventListener('submit', (event) => event.preventDefault());
+form.addEventListener('input', readForm);
+$('#reveal').addEventListener('change', (event) => {
+  form.querySelectorAll('[data-secret]').forEach((field) => { field.type = event.target.checked ? 'text' : 'password'; });
+});
+
 button.addEventListener('click', flash);
 setup.addEventListener('change', () => { describeBoard(); enable(); });
-window.addEventListener('beforeunload', (event) => { if (busy) event.preventDefault(); });
+window.addEventListener('beforeunload', (event) => { if (busy || sending) event.preventDefault(); });
 
 if (!supported) {
   $('#unsupported').hidden = false;
@@ -180,6 +271,7 @@ if (!supported) {
 }
 describeBoard();                                   // a reload can keep the choices
 enable();
+readForm();
 
 fetch('build.json', { cache: 'no-store' })
   .then((response) => response.json())

@@ -28,6 +28,11 @@ with one JSON object per line. The ESP32 decides *what* to switch; the controlle
 Maximum line length 255 bytes. A line that is not a valid frame is ignored (the controller answers `nack` with `err:"crc"` only if it has heard the ESP32 recently).
 Every message has `"v":1`. Keys are matched by name, so unknown extra keys are ignored (forward compatible).
 
+## Settings from a computer (not from the controller)
+
+Frames with `"t":"cfg"` on the same wire are the web flasher writing the kiosk's settings (`esp32-kiosk/src/provision.h`; replies are `"t":"cfgr"`).
+The kiosk handles them apart from the controller: they never count as a controller being connected. The controller, if it is wired up, sees only the kiosk's short replies and answers each with a `nack` (`type`), which switches nothing.
+
 ## ESP32 -> controller
 
 | Message | Meaning |

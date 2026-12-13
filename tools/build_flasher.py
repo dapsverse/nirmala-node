@@ -23,7 +23,7 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-PAGE_FILES = ["index.html", "flasher.css", "app.js", "avr-flash.js", "relay-tester.js"]
+PAGE_FILES = ["index.html", "flasher.css", "app.js", "avr-flash.js", "relay-tester.js", "provision.js"]
 KIOSK_ENV = "esp32-3248s035"
 DRIVER_BUILDS = {"8mhz": "promini_8mhz", "16mhz": "promini_16mhz"}    # by crystal; the page picks the file
 

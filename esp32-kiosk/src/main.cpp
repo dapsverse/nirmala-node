@@ -25,6 +25,7 @@
 #include "version.h"
 #include "ota.h"
 #include "relay_link.h"
+#include "provision.h"
 #include "brand.h"
 #include <lvgl.h>
 #include <TFT_eSPI.h>
@@ -131,6 +132,7 @@ static int pick = 1;         // selected option
 static Scr curScr = SC_IDLE;
 static uint32_t lastActMs = 0;
 static bool busy = false;     // a screen swap is in progress
+static bool cfgRebuild = false;   // new settings arrived over USB: rebuild the screen as soon as no swap is running
 static Scr pendingScr = SC_IDLE;                     // the page a running transition is heading to
 
 static const Opt *curOpt() { return &svcOpts[svc][pick < svcN[svc] ? pick : 0]; }
@@ -3295,6 +3297,7 @@ static void appTick(lv_timer_t *) {
   strlcpy(otaTel.relayFw, rl.fw, sizeof otaTel.relayFw);
   strlcpy(otaTel.relayRst, rl.rst, sizeof otaTel.relayRst);
   if (busy) return;
+  if (cfgRebuild) { cfgRebuild = false; showScreen(SC_IDLE); return; }
   otaTick(now, WiFi.status() == WL_CONNECTED, curScr == SC_IDLE);
   static OtaState lastOs = OTA_IDLE;
   static OtaState lastLog = (OtaState)255;
@@ -3466,12 +3469,55 @@ static void appTick(lv_timer_t *) {
   }
 }
 
+// ============================== SETTINGS FROM THE WEB FLASHER (USB serial) ==============================
+// The page that installs the firmware sends the settings right after, so nothing has to be typed on the kiosk (provision.h).
+static_assert(sizeof(Cfg::owner) == prov::MAX_NAME + 1 && sizeof(Cfg::ownerId) == prov::MAX_NAME + 1 && sizeof(Cfg::machineId) == prov::MAX_MID + 1 &&
+              sizeof(Cfg::ssid) == prov::MAX_SSID + 1 && sizeof(Cfg::pass) == prov::MAX_PASS + 1 && sizeof(Cfg::apiUrl) == prov::MAX_APIURL + 1 &&
+              sizeof(Cfg::apiKey) == prov::MAX_APIKEY + 1 && sizeof(Cfg::pin) > prov::PIN_DIGITS && sizeof(Cfg::otaUrl) == prov::MAX_OTAURL + 1,
+              "provision.h limits must match the Cfg fields");
+static prov::Session gProv;
+
+static bool applyProvisioned() {
+  char ssid[sizeof cfg.ssid], pass[sizeof cfg.pass];
+  strlcpy(ssid, cfg.ssid, sizeof ssid);
+  strlcpy(pass, cfg.pass, sizeof pass);
+  gProv.forEach([](const char *key, const char *v) {
+    for (const CfgStr &c : CFG_STR)
+      if (!strcmp(key, c.key)) strlcpy(c.p, v, c.cap);
+    if (!strcmp(key, "lang")) cfg.lang = (uint8_t)atoi(v);
+    if (!strcmp(key, "theme")) cfg.theme = (uint8_t)atoi(v);
+    if (!strcmp(key, "bright")) cfg.bright = (uint8_t)atoi(v);
+    if (!strcmp(key, "demo")) cfg.demo = atoi(v) != 0;
+  });
+  g_lang = cfg.lang;
+  g_light = cfg.theme == 1;
+  updateMachineName();
+  applyBright();
+  ledcWrite(BL_CH, blMax);
+  bool saved = cfgFlushVerify();                              // written, read back and compared
+  if (strcmp(ssid, cfg.ssid) || strcmp(pass, cfg.pass)) wifiConnect();
+  otaConfigure(otaUrlEff());
+  Serial.println(saved ? "CFG: settings received over USB and saved" : "CFG: settings received over USB, but saving failed");
+  ledFlash(saved ? LC_GREEN : LC_RED, 3);
+  cfgRebuild = true;                                          // new language, theme and owner name: see appTick
+  return saved;
+}
+
+static void onConfigFrame(const char *body) {
+  prov::Info info = { FW_VERSION, WiFi.status() == WL_CONNECTED ? "ok" : (cfg.ssid[0] ? "wait" : "off") };
+  char out[160];
+  prov::Action a = gProv.handle(body, millis(), cfg.pin, info, out, sizeof out);
+  if (a == prov::APPLY) gProv.done(applyProvisioned(), out, sizeof out);
+  if (a != prov::NONE) rlSendJson(out);
+}
+
 // ============================== SETUP / LOOP ==============================
 #if DEBUG_KEYS
 static void debugKey(char c);
 #endif
 
 void setup() {
+  Serial.setRxBufferSize(1024);    // a settings frame from the web flasher is longer than the default 256 bytes while the screen is busy drawing
   Serial.begin(RELAY_LINK_BAUD);   // also the USB console: the serial monitor must use the same speed
   otaBoot();
   Serial.printf("FW %s running from %s\n", FW_VERSION, esp_ota_get_running_partition()->label);
@@ -3481,6 +3527,7 @@ void setup() {
   Serial.printf("reset reason: %d\n", (int)esp_reset_reason());
   Serial.printf("language: %s\n", cfg.lang ? "EN" : "ID");
   rlBegin(cfg.machineId, FW_VERSION);
+  rlSetConfigHandler(onConfigFrame);
 #if DEBUG_KEYS
   rlSetDebugHandler(debugKey);
 #endif

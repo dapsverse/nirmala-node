@@ -1,5 +1,6 @@
 #include "relay_link.h"
 #include "relay_proto.h"
+#include "provision.h"
 
 RelayLink rl = {};
 RlHealth rh = {};
@@ -11,13 +12,14 @@ static bool rhGot[10] = {};
 static char gMachine[8] = "";
 static char gFw[16] = "";
 static void (*gDebug)(char) = nullptr;
+static void (*gConfig)(const char *) = nullptr;
 
 struct Pending { bool used; uint16_t id; char frame[200]; size_t len; uint32_t sentAt; uint8_t tries; };
 static Pending pend[4];
 static uint16_t nextId = 1, helloId = 0;
 static uint32_t lastRx = 0, lastHb = 0, lastHello = 0, hbSeq = 0;
 
-static char line[256];
+static char line[prov::LINE_BYTES];     // relay frames are short; settings from the web flasher are longer
 static size_t lineLen = 0;
 static bool lineOverflow = false;
 
@@ -124,6 +126,8 @@ static void healthTick(uint32_t now) {
 }
 
 void rlSetDebugHandler(void (*cb)(char)) { gDebug = cb; }
+void rlSetConfigHandler(void (*cb)(const char *json)) { gConfig = cb; }
+void rlSendJson(const char *json) { sendJson(json); }
 
 static void dropPending(uint16_t id) {
   for (auto &q : pend) if (q.used && q.id == id) q.used = false;
@@ -218,6 +222,11 @@ static void onLine(char *l, size_t len, uint32_t now) {
   if (l[0] != '{') return;                                              // anything else (log text) is ignored
   char *body = rp::check(l, len);
   if (!body) { rl.rxBad++; return; }
+  char t[8] = "";
+  if (rp::str(body, "t", t, sizeof t) && !strcmp(t, "cfg")) {          // from a computer, not from the controller: no link state
+    if (gConfig) gConfig(body);
+    return;
+  }
   onFrame(body, now);
 }
 

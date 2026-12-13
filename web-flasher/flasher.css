@@ -120,6 +120,35 @@ h2 { font: 600 34px/1.15 var(--display); }
 .go:disabled { background: var(--mid); color: var(--light); cursor: not-allowed; box-shadow: none; }
 esp-web-install-button { display: block; }
 
+.settings { margin-block: 4px 22px; padding-top: 20px; border-top: 1px solid var(--ring); }
+.settings h3 span { color: var(--muted); font: 500 13px var(--display); letter-spacing: .12em; text-transform: uppercase; }
+.settings fieldset { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: 10px 14px; margin-top: 18px; padding: 0; border: 0; min-width: 0; }
+.settings legend { padding: 0; margin-bottom: 8px; color: var(--accent); font: 600 17px var(--display); }
+.settings label { display: flex; flex-direction: column; justify-content: flex-end; gap: 4px; color: var(--light); font-size: 13.5px; min-width: 0; }
+.settings .wide { grid-column: 1 / -1; }
+.settings .hint { margin-top: 0; }
+.settings > .hint { margin-top: 6px; }
+.settings :is(input:not([type="checkbox"]), select) {
+  width: 100%; min-width: 0; height: 44px; padding: 0 14px; border: 1.5px solid var(--ring); border-radius: 14px;
+  background: var(--navy); color: var(--text); font: 600 15px Nunito, "Segoe UI", sans-serif;
+}
+.settings ::placeholder { color: var(--muted); opacity: .75; font-weight: 400; }
+.settings :is(input, select):hover:not(:disabled) { border-color: var(--accent); }
+.settings :disabled { opacity: .55; cursor: not-allowed; }
+.settings [aria-invalid="true"] { border-color: var(--bad); }
+.settings .problem { color: var(--bad); font-size: 13px; font-weight: 700; }
+.settings .reveal { flex-direction: row; justify-content: flex-start; align-items: center; gap: 8px; margin-top: 16px; cursor: pointer; }
+.ghost {
+  width: 100%; margin-top: 18px; padding: 12px 24px; border: 1.5px solid var(--accent); border-radius: 999px;
+  background: transparent; color: var(--accent); font: 600 17px var(--display); cursor: pointer;
+}
+.ghost:hover:not(:disabled) { background: rgb(92 224 212 / .12); }
+.ghost:disabled { opacity: .45; cursor: not-allowed; }
+#setup-status:not(:empty) { margin-top: 12px; }
+#setup-status[data-state="done"] { color: var(--mint); }
+#setup-status[data-state="warn"] { color: var(--warm); }
+#setup-status[data-state="error"] { color: var(--bad); }
+
 .progress { display: flex; gap: 18px; align-items: center; margin-top: 20px; }
 .porthole { width: 112px; flex: none; }
 .porthole .rim { fill: var(--deep); stroke: var(--ring); stroke-width: 8; }

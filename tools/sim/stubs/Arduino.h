@@ -72,6 +72,7 @@ inline String operator+(const String &a, const char *b) { return String(a.s + b)
 
 struct SerialStub {
   void begin(int) {}
+  void setRxBufferSize(size_t) {}
   int printf(const char *, ...) { return 0; }
   void println(const char *) {}
   int available() { return 0; }

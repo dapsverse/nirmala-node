@@ -61,6 +61,9 @@ inline bool rlHealthBusy() { return rh.state != RH_IDLE && rh.state != RH_DONE; 
 void rlBegin(const char *machineId, const char *fwVersion);
 void rlTick(uint32_t nowMs);                        // call every loop() iteration
 void rlSetDebugHandler(void (*cb)(char));           // called for lines like "#x"
+// settings sent by the web flasher over the same serial port (provision.h): the handler gets each "cfg" frame's JSON
+void rlSetConfigHandler(void (*cb)(const char *json));
+void rlSendJson(const char *json);                 // frame it (CRC) and send it
 bool rlRelay(uint8_t onMask, uint8_t offMask, uint16_t ttlSec);   // switch channels (bit0 = ch1); ttl is required for on
 bool rlAllOff();
 bool rlStatus();

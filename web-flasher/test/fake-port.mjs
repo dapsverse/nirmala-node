@@ -31,8 +31,10 @@ export class FakePort {
     this.unplugged = true;
     old.error(new Error('device lost'));
   }
-  async setSignals({ dataTerminalReady }) {
+  async setSignals(signals) {
+    const { dataTerminalReady } = signals;
     if (dataTerminalReady && !this.dtr) this.board.reset();
     this.dtr = dataTerminalReady;
+    this.board.signals?.(signals);                  // a board that watches the other line too (the ESP32's reset uses RTS)
   }
 }

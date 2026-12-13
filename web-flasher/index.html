@@ -49,10 +49,55 @@
         <ol class="steps">
           <li>Unplug the relay driver's wire from <b>IO3 (RX)</b> on the kiosk.</li>
           <li>Connect the kiosk to this computer with a USB <b>data</b> cable.</li>
-          <li>Press <b>Install</b>, pick the serial port and confirm.</li>
-          <li>If asked to erase the device, <b>leave it unticked</b> to keep Wi-Fi, PIN and settings.</li>
+          <li>Fill in the <b>settings</b> below, or leave them empty.</li>
+          <li>Press <b>Install</b>, pick the serial port and confirm. If asked to erase the device, <b>leave it unticked</b> to keep the saved settings.</li>
+          <li>When it says <b>Installation complete</b>, press <b>Next</b> and close that window: the settings are then sent to the kiosk.</li>
           <li>Plug the IO3 wire back in.</li>
         </ol>
+
+        <form class="settings" id="kiosk-setup" autocomplete="off" novalidate aria-labelledby="settings-title">
+          <h3 id="settings-title">Kiosk settings <span>optional</span></h3>
+          <p class="hint">Put them on the kiosk now, so nobody has to type them on its screen. Empty fields keep what the kiosk has. They go over the USB cable only: this page does not upload or store them.</p>
+
+          <fieldset>
+            <legend>Wi-Fi</legend>
+            <label>Network name (SSID)<input name="ssid" maxlength="32" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
+            <label>Password<input name="pass" type="password" maxlength="64" autocomplete="new-password" data-secret></label>
+          </fieldset>
+
+          <fieldset>
+            <legend>This machine</legend>
+            <label>Machine ID<input name="mid" maxlength="7" placeholder="03" spellcheck="false"></label>
+            <label>Owner<input name="owner" maxlength="31" placeholder="Laundry name"></label>
+            <label>Owner ID<input name="ownerid" maxlength="31" spellcheck="false"></label>
+          </fieldset>
+
+          <fieldset>
+            <legend>Server</legend>
+            <label class="wide">API URL<input name="apiurl" type="url" maxlength="95" placeholder="https://api.example.com" spellcheck="false"></label>
+            <label class="wide">API key<input name="apikey" type="password" maxlength="63" autocomplete="new-password" data-secret></label>
+            <p class="hint wide">The kiosk saves these two; this firmware version does not call a server with them yet.</p>
+            <label class="wide">Update (OTA) manifest URL<input name="otaurl" type="url" maxlength="159" placeholder="https://your-server.example.com/ota/manifest.json" spellcheck="false"></label>
+          </fieldset>
+
+          <fieldset>
+            <legend>Admin PIN</legend>
+            <label>New PIN, 6 digits<input name="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password" data-secret></label>
+            <label>Current admin PIN<input name="oldpin" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password" data-secret></label>
+            <p class="hint wide">A new kiosk uses 123456: change it. The current PIN is needed only if the kiosk already has its own.</p>
+          </fieldset>
+
+          <fieldset>
+            <legend>Screen</legend>
+            <label>Language<select name="lang"><option value="">Keep</option><option value="0">Bahasa Indonesia</option><option value="1">English</option></select></label>
+            <label>Theme<select name="theme"><option value="">Keep</option><option value="0">Dark</option><option value="1">Light</option></select></label>
+            <label>Brightness, 20–100 %<input name="bright" type="number" min="20" max="100" placeholder="Keep"></label>
+            <label>Demo mode<select name="demo"><option value="">Keep</option><option value="0">Off: real cycle times</option><option value="1">On: 1 minute runs in 1 second</option></select></label>
+            <p class="hint wide">A new kiosk starts in demo mode. Turn it off for a real machine.</p>
+          </fieldset>
+
+          <label class="reveal"><input type="checkbox" id="reveal"> Show passwords, key and PIN</label>
+        </form>
 
         <esp-web-install-button manifest="esp32/manifest.json">
           <button class="go" slot="activate" type="button">Install kiosk firmware</button>
@@ -60,6 +105,9 @@
           <span class="hint" slot="not-allowed">Open this page over https.</span>
         </esp-web-install-button>
         <p class="hint" id="kiosk-hint">No port in the list? Try another cable, or install the CH340 USB driver.</p>
+        <button class="ghost" id="send-settings" type="button" disabled>Send settings only</button>
+        <p class="hint">For a kiosk that already has this firmware. Same wiring as for installing.</p>
+        <p class="status" id="setup-status" aria-live="polite"></p>
       </article>
 
       <article class="board driver" aria-labelledby="driver-title">

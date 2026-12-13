@@ -1,13 +1,27 @@
 # washable - web flasher
 
 A static page that writes both boards over USB from the browser, and [tests the relays](#test-the-relays): **<https://dviviantoro.github.io/washable-node/>**.
-It needs Chrome or Edge on a computer (Web Serial). There is no server of your own to run and no login, and nothing is uploaded from your computer.
+It needs Chrome or Edge on a computer (Web Serial). There is no server of your own to run and no login, and nothing is uploaded from your computer. It can also put the [kiosk's settings](#kiosk-settings) on the board, so they need not be typed on its screen.
 Part of the [washable monorepo](../README.md).
 
 | Board | How the page writes it |
 |---|---|
 | Kiosk, ESP32-3248S035 | [ESP Web Tools](https://esphome.github.io/esp-web-tools/): bootloader, partition table, `boot_app0` and the firmware at `0x1000`, `0x8000`, `0xe000`, `0x10000`. The settings area (`0x9000`-`0xDFFF`) is only touched if *Erase device* is ticked. |
 | Relay controller, Pro Mini (8 or 16 MHz) | `avr-flash.js` talks to the serial bootloader (57600, then 38400 and 115200 baud), checks the chip is an ATmega328P, writes, reads everything back, then asks the firmware for its version. |
+
+## Kiosk settings
+
+The kiosk card has a form for everything the kiosk needs, so nobody has to type it on the touch screen:
+Wi-Fi name and password, machine ID, owner, owner ID, API URL and key, update (OTA) manifest URL, admin PIN, language, theme, brightness and demo mode.
+The API URL and key are saved on the kiosk, but the current firmware does not call a server with them yet.
+
+- Fill it in, press **Install**, and close the installer window when it says *Installation complete*: the page then sends the settings over the same USB cable. **Send settings only** does that without installing (kiosk firmware 1.3.0 or newer).
+- An empty field keeps what the kiosk has. With a Wi-Fi name, the password is always sent (empty for an open network).
+- A kiosk with its own admin PIN takes changes only with that PIN (**Current admin PIN**); 5 wrong tries lock this for a minute. Forgotten PIN: install with *Erase device* ticked.
+- The values stay in your browser and go straight to the board. They are not stored, not uploaded and never part of the published firmware.
+- The kiosk applies all of them together or none, with the same limits as its PC web form, and reports whether it joined the Wi-Fi.
+
+Protocol: `cfg` frames on the kiosk's serial port ([esp32-kiosk/src/provision.h](../esp32-kiosk/src/provision.h), page side `provision.js`). `test/provision.test.mjs` runs both against each other.
 
 ## Choose the relay driver's board
 
@@ -52,7 +66,7 @@ python3 -m http.server -d _site 8000  # then open http://localhost:8000
 node --test web-flasher/test/*.test.mjs    # from the repo root, no hardware (the relay tester's tests need a C++ compiler)
 ```
 
-The uploader is tested against a fake bootloader; the relay tester against the controller's own logic (`promini-relay/src`) compiled for your computer.
+The uploader is tested against a fake bootloader; the relay tester against the controller's own logic (`promini-relay/src`) compiled for your computer, and the kiosk settings against the kiosk's own protocol code (`esp32-kiosk/src/provision.h`).
 
 ## If flashing fails
 
@@ -70,6 +84,7 @@ index.html, flasher.css   the page, in the kiosk's colours
 app.js                    page logic
 avr-flash.js              Pro Mini uploader (STK500v1 over Web Serial), no page code
 relay-tester.js           switches the relays over the same port, no page code
+provision.js              sends the kiosk settings after installing, no page code
 test/                     node --test
 package.json              only tells Node these are ES modules
 ../tools/build_flasher.py builds the site; fetches ESP Web Tools and the fonts at pinned versions and checksums
