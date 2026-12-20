@@ -72,7 +72,7 @@ async function flash() {
   let done = 0;
   try {
     show('busy', 'Connecting to the bootloader…', 0);
-    const response = await fetch(`promini/relay-${mhz}mhz.hex`, { cache: 'no-store' });
+    const response = await fetch(`/flasher/promini/relay-${mhz}mhz.hex`, { cache: 'no-store' });
     if (!response.ok) throw new FlashError(`Could not load the firmware file (HTTP ${response.status}).`);
     const image = parseHex(await response.text());
     log(`Relay driver ${build.relay ?? ''}, ${mhz} MHz build.`);
@@ -273,13 +273,13 @@ describeBoard();                                   // a reload can keep the choi
 enable();
 readForm();
 
-fetch('build.json', { cache: 'no-store' })
+fetch('/flasher/build.json', { cache: 'no-store' })
   .then((response) => response.json())
   .then((info) => {
     build = info;
     document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `firmware ${info[el.dataset.version]}`; });
     const date = new Date(info.built).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
-    $('#build').textContent = `build ${info.commit} · ${date}`;
+    $('#build').textContent = `build ${info.sources.slice(0, 7)} · ${date}`;    // the checksum of the firmware sources it was built from
     $('#build').hidden = false;
     if (info.repo) {
       $('#repo').href = `https://github.com/${info.repo}`;

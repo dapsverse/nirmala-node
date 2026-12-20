@@ -17,9 +17,21 @@ It boots a **throwaway** `ota-server` (port 8099, its own temp data folder) and 
 | `sheets.py` | contact sheets of the kiosk pages and PNG palette optimisation (about 3x smaller) |
 | `gallery.py` | writes `docs/img/dashboard/README.md`, the visual index |
 | `pages.json` | what each page must show (also used as the spec for reviewing the screenshots) |
+| `site-shots.mjs` | not part of `run.sh`: retakes the two screenshots on the website's landing page (the flasher, and the demo dashboard) from a running site, see below |
 
 Needs: Node 22.13+, the `ota-server` toolchains (PlatformIO and emsdk, see `ota-server/README.md`), Python 3 with Pillow, and a Chromium (`CHROME_PATH`, or the one Playwright installs: `npx playwright-core install chromium`).
 `KEEP=1` keeps the temp folder (logs, database), `OPTIMIZE=0` keeps the PNGs full-colour, `PIO_BIN` / `EMSDK_DIR` / `API_PORT` / `DASH_PORT` override defaults.
+
+## Landing page screenshots
+
+The website's landing page shows the flasher and the dashboard (`ota-dashboard/public/site/shot-flasher.webp`, `shot-dashboard.webp`). After a visible change to either page, start the site and retake them:
+
+```bash
+cd ota-dashboard && npm run dev                              # in one terminal
+node tools/dashboard-shots/site-shots.mjs http://localhost:3000     # in another (needs Pillow for the WebP files)
+```
+
+The six kiosk screens on the landing page are copies of `docs/img/screens-en/` and `docs/img/screens/` (`public/site/kiosk-en/`, `kiosk-id/`): copy them again after the kiosk UI changes.
 
 ## Leak check
 

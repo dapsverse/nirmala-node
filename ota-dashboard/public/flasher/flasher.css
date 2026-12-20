@@ -1,6 +1,7 @@
 /* The kiosk's "Nirmala" look: deep water, aqua for the kiosk, warm for the relay driver, mint when it worked. */
-@font-face { font-family: Fredoka; src: url(vendor/fonts/fredoka.woff2) format("woff2"); font-weight: 300 700; font-display: swap; }
-@font-face { font-family: Nunito; src: url(vendor/fonts/nunito.woff2) format("woff2"); font-weight: 200 1000; font-display: swap; }
+/* The fonts are copied into /fonts by ota-dashboard/scripts/prepare-flasher.mjs; the site's landing page uses the same files. */
+@font-face { font-family: Fredoka; src: url(/fonts/fredoka.woff2) format("woff2"); font-weight: 300 700; font-display: swap; }
+@font-face { font-family: Nunito; src: url(/fonts/nunito.woff2) format("woff2"); font-weight: 200 1000; font-display: swap; }
 
 :root {
   --navy: #0a2e3e; --deep: #0f4659; --mid: #17697a; --ring: #2a6272;
@@ -41,13 +42,15 @@ a { color: var(--aqua); }
 .top, main, footer { position: relative; width: min(1120px, 100% - 36px); margin-inline: auto; }
 
 .top { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; padding-block: 22px; }
-.brand { display: flex; gap: 12px; align-items: center; }
-.brand svg { width: 44px; height: 44px; }
-.brand circle { fill: none; stroke: var(--aqua); stroke-width: 3; }
-.brand path { fill: var(--aqua); }
-.brand p { font-family: var(--display); line-height: 1.1; }
-.brand b { display: block; font-size: 24px; font-weight: 600; }
-.brand span { color: var(--muted); font-size: 14px; }
+.brand { display: flex; gap: 14px; align-items: center; text-decoration: none; }
+.brand img { display: block; height: 36px; width: auto; }
+.brand span { margin-top: 6px; color: var(--muted); font: 500 14px var(--display); letter-spacing: .14em; text-transform: uppercase; }
+.topnav { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
+.topnav a { padding: 8px 14px; border-radius: 999px; color: var(--light); font-weight: 700; text-decoration: none; }
+.topnav a:hover { color: var(--text); background: rgb(255 255 255 / .08); }
+.topnav a[aria-current="page"] { color: var(--text); box-shadow: inset 0 -2px 0 var(--aqua); border-radius: 0; padding-inline: 6px; margin-inline: 8px; }
+.topnav .pill { background: var(--aqua); color: var(--navy); font-weight: 800; }
+.topnav .pill:hover { background: #7ff0e5; color: var(--navy); }
 .build { color: var(--light); font-size: 13px; border: 1px solid var(--ring); border-radius: 999px; padding: 5px 14px; }
 
 .intro { max-width: 720px; padding-block: 18px 30px; animation: surface .6s ease-out both; }

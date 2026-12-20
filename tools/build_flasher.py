@@ -1,44 +1,36 @@
 #!/usr/bin/env python3
-"""Build the web flasher: the page in web-flasher/ plus the firmware it writes, in one static folder.
+"""Build the firmware that the site's flasher page (/flasher/) writes, and check that it is up to date.
 
-    python3 tools/build_flasher.py              # builds the firmware with PlatformIO and fills _site/
-    python3 -m http.server -d _site 8000        # try it: http://localhost:8000 in Chrome or Edge
+    python3 tools/build_flasher.py            # builds both firmwares with PlatformIO into ota-dashboard/public/flasher/
+    python3 tools/build_flasher.py --check    # builds nothing: exits 1 if those files no longer match the firmware sources (CI runs this)
 
-.github/workflows/web-flasher.yml runs the same command and publishes the folder to GitHub Pages.
-The installer script and the fonts come from registry.npmjs.org and are checked against the checksums below.
+The page itself (index.html, app.js, ...) is in the same folder and is served by the Vercel site. Vercel has no PlatformIO,
+so the built files (esp32/, promini/, build.json) are committed: rebuild and commit them after every firmware change.
+The installer script and the fonts are not built here: ota-dashboard/scripts/prepare-flasher.mjs copies them from node_modules.
 """
 import argparse
-import base64
 import datetime
 import hashlib
-import io
 import json
 import os
 import re
 import shutil
 import subprocess
 import sys
-import tarfile
-import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-PAGE_FILES = ["index.html", "flasher.css", "app.js", "avr-flash.js", "relay-tester.js", "provision.js"]
+SITE = ROOT / "ota-dashboard" / "public" / "flasher"
 KIOSK_ENV = "esp32-3248s035"
 DRIVER_BUILDS = {"8mhz": "promini_8mhz", "16mhz": "promini_16mhz"}    # by crystal; the page picks the file
-
-# (npm package, its checksum as package-lock.json writes it, {path in the package: path in the site})
-PACKAGES = [
-    ("esp-web-tools/-/esp-web-tools-10.5.2.tgz",
-     "sha512-i5qsHv1bnrb/9gmKEN7qIaDTMOMy6OctrgFVXStrU2s79erY2Z7IKydveNk0eDhQTarfwyR4eXspOUIF6kYawg==",
-     {"dist/web/": "vendor/esp-web-tools/", "LICENSE": "vendor/esp-web-tools/LICENSE"}),
-    ("@fontsource-variable/fredoka/-/fredoka-5.3.1.tgz",
-     "sha512-3LRAz0YVjTw/B4oa9T3J0uN/cuEbrGYXEeWHRvAkqLuhYwgAnLRJA7aeTBC0K2VezY+wXSfYRbhgVLVvJtbr9w==",
-     {"files/fredoka-latin-wght-normal.woff2": "vendor/fonts/fredoka.woff2", "LICENSE": "vendor/fonts/fredoka-LICENSE"}),
-    ("@fontsource-variable/nunito/-/nunito-5.3.1.tgz",
-     "sha512-u19JtI1Qw2Hn0875WF1a3ggiLj+hy5pgS+/JDuYOh/YpzK9cOa4M+DyIWXveA23BMaPKXzacelgz7RSswOXjPQ==",
-     {"files/nunito-latin-wght-normal.woff2": "vendor/fonts/nunito.woff2", "LICENSE": "vendor/fonts/nunito-LICENSE"}),
-]
+KIOSK_VERSION = "esp32-kiosk/src/version.h"
+DRIVER_VERSION = "promini-relay/src/main.cpp"
+GENERATED = ["build.json", "esp32", "promini"]                         # what this script owns inside the site folder
+# Everything that ends up in the binaries: a change in any of these makes the committed files stale.
+SOURCES = {"esp32-kiosk": ["platformio.ini", "src", "include", "lib"], "promini-relay": ["platformio.ini", "src"], "shared": ["."]}
+SKIP = {".pio", "__pycache__", ".DS_Store"}
+NEEDED = ["esp32/manifest.json", "esp32/bootloader.bin", "esp32/partitions.bin", "esp32/boot_app0.bin", "esp32/firmware.bin",
+          *(f"promini/relay-{clock}.hex" for clock in DRIVER_BUILDS)]
 
 
 def output(*command):
@@ -59,12 +51,35 @@ def firmware_version(source):
     return match.group(1)
 
 
-def commit():
-    try:
-        name = output("git", "rev-parse", "--short", "HEAD")
-        return name + ("+local" if output("git", "status", "--porcelain") else "")
-    except (OSError, subprocess.CalledProcessError):
-        return "unknown"
+def repo_name():
+    """owner/name of the GitHub repository, for the page's link to the source ('' if unknown)."""
+    name = os.environ.get("GITHUB_REPOSITORY", "")
+    if not name:
+        try:
+            match = re.search(r"github\.com[:/]([^/]+/[^/]+?)(?:\.git)?$", output("git", "remote", "get-url", "origin"))
+        except (OSError, subprocess.CalledProcessError):
+            return ""
+        name = match.group(1) if match else ""
+    return name
+
+
+def source_hash():
+    """One checksum over every firmware source file, the same on every computer (line endings do not count)."""
+    files = {}
+    for folder, entries in SOURCES.items():
+        base = ROOT / folder
+        for entry in entries:
+            path = base / entry
+            found = [path] if path.is_file() else (path.rglob("*") if path.is_dir() else [])
+            for file in found:
+                if file.is_file() and not SKIP & set(file.relative_to(base).parts):
+                    files[file.relative_to(ROOT).as_posix()] = file
+    digest = hashlib.sha256()
+    for name in sorted(files):
+        data = files[name].read_bytes().replace(b"\r\n", b"\n")
+        digest.update(f"{name}\0{len(data)}\0".encode())
+        digest.update(data)
+    return digest.hexdigest()
 
 
 def add_kiosk(site, pio, version):
@@ -92,58 +107,67 @@ def add_driver(site):
         shutil.copy(ROOT / "promini-relay/.pio/build" / env / "firmware.hex", folder / f"relay-{clock}.hex")
 
 
-def add_vendor(site):
-    for package, integrity, wanted in PACKAGES:
-        url = f"https://registry.npmjs.org/{package}"
-        with urllib.request.urlopen(url, timeout=60) as response:
-            data = response.read()
-        if "sha512-" + base64.b64encode(hashlib.sha512(data).digest()).decode() != integrity:
-            sys.exit(f"Checksum mismatch, not using {url}")
-        with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tar:
-            for source, target in wanted.items():
-                if source.endswith("/"):
-                    folder = f"package/{source}"
-                    files = [(m.name, target + m.name[len(folder):]) for m in tar.getmembers()
-                             if m.isfile() and m.name.startswith(folder) and "/" not in m.name[len(folder):]]
-                else:
-                    files = [(f"package/{source}", target)]
-                if not files:
-                    sys.exit(f"Nothing at {source} in {url}")
-                for name, destination in files:
-                    path = site / destination
-                    path.parent.mkdir(parents=True, exist_ok=True)
-                    path.write_bytes(tar.extractfile(name).read())
-
-
-def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--out", type=Path, default=ROOT / "_site", help="folder to fill (default: _site/)")
-    site = parser.parse_args().out.resolve()
-    if site.exists() and any(site.iterdir()) and not (site / "build.json").exists():
-        sys.exit(f"{site} is not empty and was not made by this script. Choose another --out.")
-
+def build(site):
     info = {
-        "kiosk": firmware_version("esp32-kiosk/src/version.h"),
-        "relay": firmware_version("promini-relay/src/main.cpp"),
-        "commit": commit(),
+        "kiosk": firmware_version(KIOSK_VERSION),
+        "relay": firmware_version(DRIVER_VERSION),
+        "sources": source_hash(),
         "built": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "repo": os.environ.get("GITHUB_REPOSITORY", ""),
+        "repo": repo_name(),
     }
     pio = find_pio()
     subprocess.run([pio, "run", "-d", "esp32-kiosk", "-e", KIOSK_ENV], cwd=ROOT, check=True)
     envs = [argument for env in DRIVER_BUILDS.values() for argument in ("-e", env)]
     subprocess.run([pio, "run", "-d", "promini-relay", *envs], cwd=ROOT, check=True)
 
-    shutil.rmtree(site, ignore_errors=True)
-    site.mkdir(parents=True)
-    (site / "build.json").write_text(json.dumps(info) + "\n", encoding="utf-8")    # first: a half-built folder can be rebuilt over
-    for name in PAGE_FILES:
-        shutil.copy(ROOT / "web-flasher" / name, site / name)
+    site.mkdir(parents=True, exist_ok=True)
+    for name in GENERATED:
+        target = site / name
+        if target.is_dir():
+            shutil.rmtree(target)
+        else:
+            target.unlink(missing_ok=True)
     add_kiosk(site, pio, info["kiosk"])
     add_driver(site)
-    add_vendor(site)
-    print(f"\nFlasher ready in {site}  (kiosk {info['kiosk']}, relay driver {info['relay']})")
-    print(f"Try it: python3 -m http.server -d '{site}' 8000   then open http://localhost:8000 in Chrome or Edge")
+    (site / "build.json").write_text(json.dumps(info, indent=2) + "\n", encoding="utf-8")    # last: a build that stopped half way fails --check
+    print(f"\nFlasher files ready in {site}  (kiosk {info['kiosk']}, relay driver {info['relay']}). Commit them.")
+    print("Try it: cd ota-dashboard && npm run dev   then open http://localhost:3000/flasher in Chrome or Edge")
+
+
+def check(site):
+    problems = []
+    try:
+        info = json.loads((site / "build.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        info = {}
+        problems.append("build.json is missing")
+    if info:
+        for key, source in (("kiosk", KIOSK_VERSION), ("relay", DRIVER_VERSION)):
+            if info.get(key) != firmware_version(source):
+                problems.append(f"{key} firmware is {firmware_version(source)} in the source but {info.get(key)} in the flasher files")
+        if info.get("sources") != source_hash():
+            problems.append("the firmware sources changed after the flasher files were built")
+    problems += [f"{name} is missing" for name in NEEDED if not (site / name).is_file()]
+    if (site / "esp32/manifest.json").is_file():
+        manifest = json.loads((site / "esp32/manifest.json").read_text(encoding="utf-8"))
+        problems += [f"esp32/{part['path']} is listed in the manifest but missing"
+                     for build_ in manifest["builds"] for part in build_["parts"] if not (site / "esp32" / part["path"]).is_file()]
+    if problems:
+        print("The flasher's firmware files are out of date:", file=sys.stderr)
+        for problem in problems:
+            print(f"  - {problem}", file=sys.stderr)
+        print("Rebuild them with `python3 tools/build_flasher.py` (needs PlatformIO) and commit ota-dashboard/public/flasher/.", file=sys.stderr)
+        sys.exit(1)
+    print(f"The flasher's firmware files match the sources (kiosk {info['kiosk']}, relay driver {info['relay']}).")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--check", action="store_true", help="build nothing; fail if the committed files are stale")
+    parser.add_argument("--out", type=Path, default=SITE, help="folder to fill (default: ota-dashboard/public/flasher/)")
+    args = parser.parse_args()
+    site = args.out.resolve()
+    check(site) if args.check else build(site)
 
 
 if __name__ == "__main__":

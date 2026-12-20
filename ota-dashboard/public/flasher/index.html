@@ -4,23 +4,26 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
-  <meta name="description" content="Write the washable kiosk and relay driver firmware over USB, from the browser.">
-  <title>washable · firmware flasher</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%230a2e3e' stroke='%235ce0d4' stroke-width='2'/%3E%3Cpath d='M7 18q4.5-3 9 0t9 0a9 9 0 0 1-18 0z' fill='%235ce0d4'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="flasher.css">
+  <meta name="description" content="Write the Nirmala kiosk and relay driver firmware over USB from the browser, put the kiosk's settings on it, and test the relays.">
+  <title>Flasher &amp; tester · Nirmala node</title>
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <!-- Every link on this page is absolute (/flasher/...): the site serves it at /flasher as well as /flasher/. -->
+  <link rel="stylesheet" href="/flasher/flasher.css">
 </head>
 <body>
   <div class="bubbles" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
 
   <header class="top">
-    <div class="brand">
-      <svg viewBox="0 0 48 48" aria-hidden="true">
-        <circle cx="24" cy="24" r="22"/>
-        <path d="M10 27q7-5 14 0t14 0a14 14 0 0 1-28 0z"/>
-      </svg>
-      <p><b>washable</b><span>firmware flasher</span></p>
-    </div>
-    <p class="build" id="build" hidden></p>
+    <a class="brand" href="/" aria-label="Nirmala node, home">
+      <img src="/brand/nirmala-logo.svg" width="170" height="36" alt="Nirmala">
+      <span>node</span>
+    </a>
+    <nav class="topnav" aria-label="Site">
+      <a href="/">Home</a>
+      <a href="/flasher" aria-current="page">Flasher &amp; tester</a>
+      <a class="pill" href="/login">Admin login</a>
+      <p class="build" id="build" hidden></p>
+    </nav>
   </header>
 
   <main>
@@ -99,7 +102,7 @@
           <label class="reveal"><input type="checkbox" id="reveal"> Show passwords, key and PIN</label>
         </form>
 
-        <esp-web-install-button manifest="esp32/manifest.json">
+        <esp-web-install-button manifest="/flasher/esp32/manifest.json">
           <button class="go" slot="activate" type="button">Install kiosk firmware</button>
           <span class="hint" slot="unsupported">Needs Chrome or Edge on a computer.</span>
           <span class="hint" slot="not-allowed">Open this page over https.</span>
@@ -203,10 +206,11 @@
 
   <footer>
     <p>Your browser writes the firmware over USB. Nothing is uploaded.</p>
+    <p><a href="/">Nirmala node home</a> · <a href="/login">Admin login</a></p>
     <p><a id="repo" hidden>Source, wiring diagrams and protocol on GitHub</a></p>
   </footer>
 
-  <script type="module" src="vendor/esp-web-tools/install-button.js"></script>
-  <script type="module" src="app.js"></script>
+  <script type="module" src="/flasher/vendor/esp-web-tools/install-button.js"></script>
+  <script type="module" src="/flasher/app.js"></script>
 </body>
 </html>

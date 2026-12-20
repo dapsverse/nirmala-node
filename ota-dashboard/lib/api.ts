@@ -134,22 +134,7 @@ export class ApiError extends Error {
   }
 }
 
-const TOKEN_KEY = "washable-ota-token";
-export function loadToken(): string | null {
-  try {
-    return window.localStorage.getItem(TOKEN_KEY);
-  } catch {
-    return null;
-  }
-}
-export function saveToken(token: string | null): void {
-  try {
-    if (token) window.localStorage.setItem(TOKEN_KEY, token);
-    else window.localStorage.removeItem(TOKEN_KEY);
-  } catch {
-    /* private mode: the session simply won't survive a reload */
-  }
-}
+export { loadToken, saveToken } from "./token";
 
 async function errorFrom(res: Response): Promise<ApiError> {
   let msg = res.statusText || `HTTP ${res.status}`;

@@ -2,7 +2,7 @@
 
 import { useState, type KeyboardEvent, type ReactNode } from "react";
 import type { Release } from "@/lib/api";
-import { FlashPanel } from "./FlashPanel";
+import { FlasherCard } from "./FlasherCard";
 import { PreviewPanel } from "./PreviewPanel";
 import { StudioPanel } from "./StudioPanel";
 
@@ -204,7 +204,7 @@ export function DevicePanel({ token, releases, onReleased, onUnauthorized, onOpe
       );
       break;
     case "usb":
-      detail = <FlashPanel />;
+      detail = <FlasherCard />;
       break;
   }
 

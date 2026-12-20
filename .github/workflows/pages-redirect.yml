@@ -1,0 +1,32 @@
+# GitHub Pages used to host the browser flasher. It now lives on the Vercel site (ota-dashboard, route /flasher), so this only publishes a
+# tiny page that sends old links (https://<owner>.github.io/<repo>/) to it. The page and the destination are in .github/pages-redirect/.
+# One-time setup in the repository: Settings -> Pages -> Build and deployment -> Source: "GitHub Actions" (already set). To stop
+# serving the redirect, switch Pages off there and delete this workflow.
+name: pages redirect
+on:
+  push:
+    branches: [master]
+    paths:
+      - ".github/pages-redirect/**"
+      - ".github/workflows/pages-redirect.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with: { path: .github/pages-redirect }
+      - id: deployment
+        uses: actions/deploy-pages@v5

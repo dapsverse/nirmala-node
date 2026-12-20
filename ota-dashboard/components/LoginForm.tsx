@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { API_URL, DEMO_TOKEN, api } from "@/lib/api";
+import { Mark } from "@/components/site/NirmalaLogo";
 
 export function LoginForm({ onLogin }: { onLogin: (token: string) => void }) {
   const [password, setPassword] = useState("");
@@ -30,8 +31,9 @@ export function LoginForm({ onLogin }: { onLogin: (token: string) => void }) {
     <main className="center">
       <form className="card narrow stack" onSubmit={submit}>
         <div>
-          <h1>Washable OTA</h1>
-          <p className="muted">Firmware releases for the laundry kiosks.</p>
+          <a className="brand-link" href="/" aria-label="Nirmala node, home"><Mark className="logo-mark" /><strong>Nirmala node</strong></a>
+          <h1>Admin login</h1>
+          <p className="muted">Firmware releases and fleet health for the laundry kiosks.</p>
         </div>
         <label className="field">
           <span>Admin password</span>
@@ -44,6 +46,7 @@ export function LoginForm({ onLogin }: { onLogin: (token: string) => void }) {
           <p className="muted small">Explore every tab with made-up nodes, releases, a code editor and the interactive kiosk. Nothing is sent to a server.</p>
         </div>
         <p className="muted small">Server: {new URL(API_URL).host}</p>
+        <p className="small"><a href="/">← Back to the site</a> · <a href="/flasher">Flasher &amp; tester</a></p>
       </form>
     </main>
   );

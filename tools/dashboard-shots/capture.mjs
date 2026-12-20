@@ -40,8 +40,9 @@ async function open(name) {
   return { ctx, page, name };
 }
 
+// The sign-in page is /login and the dashboard /dashboard (the site's landing page is /): signing in goes from one to the other.
 async function login(page) {
-  await page.goto(DASH_URL);
+  await page.goto(`${DASH_URL}/login`);
   await page.waitForSelector("input[type=password], nav.tabs", { timeout: 30000 });
   if (await page.locator("input[type=password]").isVisible().catch(() => false)) {
     await page.locator("input[type=password]").fill(PASSWORD);
@@ -173,7 +174,7 @@ async function pass(name) {
   writeFileSync(badFile, fakeImage("1.4.1", 1_300_000, { marker: false }));
 
   // ---- sign in
-  await page.goto(DASH_URL);
+  await page.goto(`${DASH_URL}/login`);
   await page.evaluate(() => localStorage.clear());
   await page.reload();
   await page.waitForSelector("input[type=password]");
@@ -265,6 +266,7 @@ async function pass(name) {
     await tab(page, "Kiosk preview");
     await page.reload();
     await page.waitForSelector("nav.tabs");
+    await page.locator(".dv-chip", { hasText: "Display" }).click();   // the Device tab is remembered over a reload, its block is not
     await page.getByText("No preview yet").waitFor();
     await shot(page, dir, "17-preview-not-built");
     renameSync(hidden, current);

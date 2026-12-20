@@ -1,0 +1,47 @@
+"use client";
+
+import { useEffect, useState } from "react";
+
+interface Build { kiosk: string; relay: string }
+
+/* The USB block of the Device tab. Flashing has one home now: the site's flasher page (/flasher). It writes the kiosk and the relay
+   controller, can put Wi-Fi, IDs and PIN on the kiosk in the same step, and has a relay tester. */
+export function FlasherCard() {
+  const [build, setBuild] = useState<Build | "missing" | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    fetch("/flasher/build.json", { cache: "no-store" })
+      .then((res) => (res.ok ? (res.json() as Promise<Build>) : Promise.reject(new Error(String(res.status)))))
+      .then((info) => alive && setBuild(info))
+      .catch(() => alive && setBuild("missing"));
+    return () => { alive = false; };
+  }, []);
+
+  return (
+    <section className="card flash">
+      <div className="flash-head">
+        <h2>Flash firmware over USB</h2>
+        {build && build !== "missing" && <span className="pill">kiosk v{build.kiosk} · relay v{build.relay}</span>}
+      </div>
+      <p className="muted small">
+        The site&apos;s <strong>flasher &amp; tester</strong> page writes the kiosk (ESP32) and the relay controller (Pro Mini) from the browser: no PlatformIO, nothing to install.
+        Use <strong>Chrome or Edge on a computer</strong> (Firefox, Safari and phones can&apos;t talk to USB serial ports).
+      </p>
+      {build === "missing" && (
+        <p className="alert error" role="alert">
+          The flasher&apos;s firmware files are missing from this site. Run <code>python3 tools/build_flasher.py</code>, commit <code>ota-dashboard/public/flasher/</code> and redeploy.
+        </p>
+      )}
+      <ol className="flash-steps">
+        <li>The <strong>kiosk</strong>: its firmware, and the Wi-Fi, machine ID, server, PIN and screen settings, sent over the same cable.</li>
+        <li>The <strong>relay controller</strong>: 8 MHz or 16 MHz Pro Mini, through a USB-serial adapter.</li>
+        <li>The <strong>relay tester</strong>: switch each relay on its own to check the wiring.</li>
+      </ol>
+      <div className="flash-go">
+        <a className="btn primary" href="/flasher" target="_blank" rel="noopener">Open the flasher &amp; tester</a>
+      </div>
+      <p className="muted small">A kiosk that already runs this firmware is updated over the air from Releases. Use USB for a new board, or for one that cannot start.</p>
+    </section>
+  );
+}

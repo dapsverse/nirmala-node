@@ -1,7 +1,8 @@
 // node --test web-flasher/test/avr-flash.test.mjs        (no dependencies, no hardware)
+// The page's code lives where the site serves it: ota-dashboard/public/flasher/.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseHex, crc16, frame, flashAvr, checkController, checkClock, FlashError, PAGE_SIZE } from '../avr-flash.js';
+import { parseHex, crc16, frame, flashAvr, checkController, checkClock, FlashError, PAGE_SIZE } from '../../ota-dashboard/public/flasher/avr-flash.js';
 import { FakePort } from './fake-port.mjs';
 
 // A stand-in Pro Mini: bootloader for a short time after a DTR reset, then the relay driver firmware.

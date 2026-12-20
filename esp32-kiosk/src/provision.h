@@ -1,6 +1,6 @@
 #pragma once
 /*
- * Settings sent by the web flasher over the USB serial port (web-flasher/provision.js), so a freshly flashed kiosk needs no typing.
+ * Settings sent by the web flasher over the USB serial port (ota-dashboard/public/flasher/provision.js), so a freshly flashed kiosk needs no typing.
  * Same framing as the relay protocol ({json}*CRC on UART0):
  *   computer -> kiosk   {"v":1,"t":"cfg","id":7,"op":"set","k":"ssid","x":"5761..."}*CRC     x = hex of the value's UTF-8 bytes
  *   kiosk -> computer   {"v":1,"t":"cfgr","id":7,"op":"set","ok":1}*CRC

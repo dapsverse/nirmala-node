@@ -1,13 +1,28 @@
-# ota-dashboard
+# ota-dashboard: the Nirmala node website
 
-Admin UI for [`ota-server`](../ota-server/README.md). Next.js 15 (static page, everything runs in the browser), deploys to Vercel as is.
+One Next.js 15 app, deployed to Vercel as is: the landing page of Nirmala node, the USB firmware flasher and relay tester, the admin login, and the admin UI for [`ota-server`](../ota-server/README.md). The pages are static and the dashboard runs in the browser. The folder keeps its old name so Vercel's *Root Directory* setting stays valid.
+
+| Address | Page | Where it is |
+|---|---|---|
+| `/` and `/id` | Landing page, English and Bahasa Indonesia (the **EN / ID** switch remembers the choice and a first visit follows the browser's language) | `app/(site)`, `app/(site-id)`, `components/site/` |
+| `/flasher` | Firmware **flasher and relay tester** for the kiosk and the relay controller. No login. | `public/flasher/` (a static page), [how it works](../web-flasher/README.md) |
+| `/login` | Admin login. `/login?demo=1` opens the dashboard on sample data | `app/(admin)/login`, `components/LoginForm.tsx` |
+| `/dashboard` | The OTA dashboard (tabs below). Signed out, it goes to `/login` | `app/(admin)/dashboard`, `components/Dashboard.tsx` |
+
+`/login` and `/dashboard` are marked `noindex`; the landing page and the flasher can be indexed.
+
+The landing page text is in `components/site/copy.ts`, English and Indonesian in one file: `COPY` is typed `Record<Lang, Copy>`, so the build fails if a sentence exists in only one language.
+The logo is drawn from the kiosk's own geometry: `python3 tools/brand/gen_svg.py` rewrites `components/site/brand-paths.ts` and `public/brand/nirmala-logo.svg`.
+Its pictures are in `public/site/`: the kiosk screens are copies of `docs/img/screens-en/` and `docs/img/screens/`; the two big screenshots are retaken with [`tools/dashboard-shots/site-shots.mjs`](../tools/dashboard-shots/README.md#landing-page-screenshots).
+
+The dashboard's tabs:
 
 | Tab | What it does |
 |---|---|
 | Overview | fleet counts (online, need attention, updates pending), problems at a glance, the kiosk OTA URL |
 | Nodes | every kiosk that reported in: status, firmware, activity, Wi-Fi, uptime, last seen; click one for health details and its timeline; tick nodes and **send a release to only those** (there is no "all kiosks" button) |
 | Releases | stored firmware images, download/delete, manual `.bin` upload |
-| Device | the whole kiosk hardware as a Node-RED style block diagram (display, ESP32, UART link, Arduino Pro Mini, relays, OTA, backend) with pins and safety rules per block; the display block opens the live **kiosk preview** (the real UI compiled to WebAssembly), the USB block the browser **flasher**, and a collapsed **Advanced** section holds the code editor (Monaco, diff, PlatformIO build, add to Releases) |
+| Device | the whole kiosk hardware as a Node-RED style block diagram (display, ESP32, UART link, Arduino Pro Mini, relays, OTA, backend) with pins and safety rules per block; the display block opens the live **kiosk preview** (the real UI compiled to WebAssembly), the USB block links to the browser **flasher** (`/flasher`), and a collapsed **Advanced** section holds the code editor (Monaco, diff, PlatformIO build, add to Releases) |
 | Activity | fleet timeline (reboots, crashes, firmware changes, downloads) and raw requests |
 
 The browser talks **directly** to the backend (through the Cloudflare tunnel), so firmware uploads never pass through a Vercel function
@@ -23,6 +38,11 @@ Import the repo, set **Root Directory** to `ota-dashboard`, framework Next.js (a
 
 Then add the Vercel URL to `ALLOWED_ORIGINS` in `ota-server/.env` and restart the backend (`systemctl --user restart washable-ota`).
 `NEXT_PUBLIC_*` variables are inlined at build time: redeploy after changing it.
+The landing page's canonical and share links use the production domain that Vercel passes in `VERCEL_PROJECT_PRODUCTION_URL`; nothing to set.
+
+What the build needs: `next build` copies ESP Web Tools and the two fonts from `node_modules` into `public/` (`scripts/prepare-flasher.mjs`, not committed), and the firmware the flasher writes is **committed** in `public/flasher/` (`esp32/`, `promini/`, `build.json`), because Vercel has no PlatformIO. After a firmware change run `python3 tools/build_flasher.py` and commit the result; CI fails if it is stale ([details](../web-flasher/README.md#where-it-is-published)).
+
+The project and its address are still called `washable-node` (`washable-node.vercel.app`). If you rename the domain in Vercel, put the new one in `ALLOWED_ORIGINS` (see above) and in the links of the READMEs and of `.github/pages-redirect/`.
 
 ## Local development
 
@@ -32,9 +52,11 @@ npm install
 NEXT_PUBLIC_API_URL=http://localhost:8787 npm run dev      # http://localhost:3000, allowed by the backend's default ALLOWED_ORIGINS
 ```
 
+Then open `/` (landing), `/flasher`, `/login` and `/dashboard`. `npm run build` type-checks everything.
+
 ## Demo mode
 
-The login page has a **Try the demo (sample data)** button. It opens the dashboard on made-up data with no server at all (so it also works on the public Vercel site): eight nodes with health and timelines, three-release history, assigning updates, the Code tab on the real firmware sources, a simulated build, uploads, and the interactive kiosk preview. Everything lives in memory and resets on reload.
+The landing page's **Try the demo** button (`/login?demo=1`) and the login page's **Try the demo (sample data)** button open it. It opens the dashboard on made-up data with no server at all (so it also works on the public Vercel site): eight nodes with health and timelines, three-release history, assigning updates, the Code tab on the real firmware sources, a simulated build, uploads, and the interactive kiosk preview. Everything lives in memory and resets on reload.
 
 How it works: `lib/demo.ts` answers the same API calls as the real server when the session token is `demo`. The files it serves are in `public/demo/` (the compiled kiosk preview `sim.js` and copies of the firmware sources). After changing the kiosk firmware or rebuilding the preview, refresh them with `node scripts/sync-demo.mjs` and commit the result. Do not run it after putting a real merchant QRIS into `main.cpp`: the compiled preview would carry it.
 
@@ -69,15 +91,7 @@ Nodes need firmware **1.3.0 or newer** (device ID + heartbeat). Flash it once ov
 
 ## Flash (Device tab, USB block)
 
-The **USB** block of the **Device** tab writes the firmware to an ESP32-3248S035 over USB from the browser (Chrome or Edge on a computer, https or localhost; Firefox, Safari and phones have no Web Serial). It uses [ESP Web Tools](https://github.com/esphome/esp-web-tools), bundled and pinned in `package.json`, so nothing loads from a CDN, and it needs no server.
-
-The files it flashes are committed in `public/flash/` (`bootloader`, `partitions`, `boot_app0`, `firmware`, `manifest.json`, `SHA256SUMS`) because Vercel has no PlatformIO. Refresh them after a firmware change with:
-
-```bash
-ota-dashboard/scripts/build-flash.sh          # builds in a temp copy, then rewrites public/flash/
-```
-
-Ticking "Erase device" in the dialog wipes Wi-Fi, the admin PIN and settings; leaving it unticked keeps them. Check the new binary for real hostnames before committing it (the firmware only holds placeholders today).
+The **USB** block of the **Device** tab is a card (`components/FlasherCard.tsx`) that shows the kiosk and relay firmware versions (from `/flasher/build.json`) and opens the site's [flasher and relay tester](../web-flasher/README.md) in a new tab. Flashing has one home: `/flasher` writes the kiosk and the relay controller, can put Wi-Fi, IDs and PIN on the kiosk in the same step, and tests the relays.
 
 ## Backend tester (tab)
 

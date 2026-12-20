@@ -9,6 +9,7 @@ import { ReleasesPanel } from "./ReleasesPanel";
 import { ActivityPanel } from "./ActivityPanel";
 import { DevicePanel } from "./DevicePanel";
 import { BackendTesterPanel } from "./BackendTesterPanel";
+import { Mark } from "./site/NirmalaLogo";
 
 type Tab = "overview" | "nodes" | "releases" | "device" | "backend" | "activity";
 const TABS: { id: Tab; label: string }[] = [
@@ -94,11 +95,13 @@ export function Dashboard({ token, onLogout }: { token: string; onLogout: () => 
     <>
       <header className="topbar">
         <div className="brand">
-          <span className="logo" aria-hidden>↻</span>
-          <strong>Washable OTA</strong>
-          {status && <span className="muted small">server v{status.serverVersion}</span>}
+          <a className="brand-link" href="/" aria-label="Nirmala node, home"><Mark className="logo-mark" /><strong>Nirmala node</strong></a>
+          <span className="muted small">OTA dashboard{status ? ` · server v${status.serverVersion}` : ""}</span>
         </div>
-        <button className="btn ghost" onClick={onLogout}>{demo ? "Exit demo" : "Sign out"}</button>
+        <div className="row">
+          <a className="btn ghost flasher-link" href="/flasher" target="_blank" rel="noopener">Flasher &amp; tester</a>
+          <button className="btn ghost" onClick={onLogout}>{demo ? "Exit demo" : "Sign out"}</button>
+        </div>
       </header>
       {demo && (
         <p className="demo-banner" role="note">

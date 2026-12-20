@@ -1,8 +1,8 @@
-# washable - web flasher
+# Nirmala node - flasher and relay tester
 
-A static page that writes both boards over USB from the browser, and [tests the relays](#test-the-relays): **<https://dviviantoro.github.io/nirmala-node/>**.
+A static page that writes both boards over USB from the browser, and [tests the relays](#test-the-relays): **<https://washable-node.vercel.app/flasher>**.
 It needs Chrome or Edge on a computer (Web Serial). There is no server of your own to run and no login, and nothing is uploaded from your computer. It can also put the [kiosk's settings](#kiosk-settings) on the board, so they need not be typed on its screen.
-Part of the [washable monorepo](../README.md).
+It is the `/flasher` page of the [Nirmala node website](../ota-dashboard/README.md), part of the [monorepo](../README.md). Its files are in [`ota-dashboard/public/flasher/`](../ota-dashboard/public/flasher/); this folder keeps only the page's tests and this README.
 
 | Board | How the page writes it |
 |---|---|
@@ -44,21 +44,32 @@ The page talks to the firmware the way the kiosk does ([relay protocol](../docs/
 
 Connecting restarts the board, which also opens all relays. Flashing is blocked while the tester is connected.
 
-## Publish it (once)
+## Where it is published
 
-1. On GitHub: **Settings -> Pages -> Build and deployment -> Source: GitHub Actions**.
-2. Push to `master`, or run the **web flasher** workflow from the *Actions* tab.
+The page is served by the Vercel site (project `washable-node`, Root Directory `ota-dashboard`) at `/flasher`, from the files in `ota-dashboard/public/flasher/`.
+The header links to the landing page and the admin login, and the dashboard's Device tab links back here.
 
-After that, every push to `master` that changes a firmware or this page rebuilds and publishes it (`.github/workflows/web-flasher.yml`).
-It publishes only if the host tests and the page's own tests pass.
+Vercel has no PlatformIO, so the firmware the page writes is **built on your computer and committed**:
+
+```bash
+python3 tools/build_flasher.py        # from the repo root, needs PlatformIO: builds both firmwares into ota-dashboard/public/flasher/
+git add ota-dashboard/public/flasher && git commit
+```
+
+Do this after every change under `esp32-kiosk/`, `promini-relay/` or `shared/`; pushing to `master` then redeploys the site.
+CI runs `python3 tools/build_flasher.py --check`, which builds nothing and fails when the committed files are older than the sources (it compares a checksum of the sources and the firmware versions), so a stale flasher cannot be merged.
+The page shows both firmware versions and a short build id, which is the start of that checksum.
 The page is public, so anyone with the link can download the firmware; do not build secrets into it.
+
+The old GitHub Pages address (`https://dviviantoro.github.io/nirmala-node/`) is only a redirect to `/flasher` now: `.github/pages-redirect/`, published by `.github/workflows/pages-redirect.yml`.
 
 ## Try it on your computer
 
 ```bash
-python3 tools/build_flasher.py        # from the repo root: builds both firmwares and the page into _site/
-python3 -m http.server -d _site 8000  # then open http://localhost:8000
+cd ota-dashboard && npm install && npm run dev    # then open http://localhost:3000/flasher in Chrome or Edge
 ```
+
+`localhost` counts as a secure context, so Web Serial works there. `npm run dev` also copies ESP Web Tools and the fonts into `public/` (see [Files](#files)).
 
 ## Tests
 
@@ -80,16 +91,20 @@ The uploader is tested against a fake bootloader; the relay tester against the c
 ## Files
 
 ```
-index.html, flasher.css   the page, in the kiosk's colours
-app.js                    page logic
-avr-flash.js              Pro Mini uploader (STK500v1 over Web Serial), no page code
-relay-tester.js           switches the relays over the same port, no page code
-provision.js              sends the kiosk settings after installing, no page code
-test/                     node --test
-package.json              only tells Node these are ES modules
-../tools/build_flasher.py builds the site; fetches ESP Web Tools and the fonts at pinned versions and checksums
+ota-dashboard/public/flasher/
+  index.html, flasher.css   the page, in the kiosk's colours (every link in it is absolute, /flasher/..., because it is served at /flasher)
+  app.js                    page logic
+  avr-flash.js              Pro Mini uploader (STK500v1 over Web Serial), no page code
+  relay-tester.js           switches the relays over the same port, no page code
+  provision.js              sends the kiosk settings after installing, no page code
+  package.json              only tells Node these are ES modules (the tests import them)
+  esp32/, promini/, build.json   the firmware, built by tools/build_flasher.py and committed
+  vendor/esp-web-tools/     the USB installer, copied from npm at build time, not committed
+ota-dashboard/public/fonts/ Fredoka and Nunito, copied from npm at build time, not committed
+web-flasher/test/           node --test
+tools/build_flasher.py      builds and checks the firmware files
 ```
 
-To update ESP Web Tools or a font, change its version and checksum in `tools/build_flasher.py` (`npm view <package>@<version> dist.integrity`).
-
-The [OTA dashboard](../ota-dashboard/README.md) has its own kiosk-only flasher with committed binaries; this page is separate and builds its own from source.
+ESP Web Tools and the fonts are npm packages pinned in `ota-dashboard/package.json` and `package-lock.json` (npm checks their checksums).
+`ota-dashboard/scripts/prepare-flasher.mjs` copies them into `public/` every time Next starts (`npm run dev`, `npm run build`, Vercel's build), so nothing of them is committed or goes stale.
+To update one, change its version in `package.json` and run `npm install`.

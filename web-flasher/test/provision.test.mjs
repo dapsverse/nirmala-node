@@ -7,8 +7,8 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { KioskSetup, collect, toHex } from '../provision.js';
-import { FlashError, frame } from '../avr-flash.js';
+import { KioskSetup, collect, toHex } from '../../ota-dashboard/public/flasher/provision.js';
+import { FlashError, frame } from '../../ota-dashboard/public/flasher/avr-flash.js';
 import { FakePort } from './fake-port.mjs';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));

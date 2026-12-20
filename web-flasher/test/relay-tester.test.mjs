@@ -7,8 +7,8 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { RelayTester } from '../relay-tester.js';
-import { FlashError } from '../avr-flash.js';
+import { RelayTester } from '../../ota-dashboard/public/flasher/relay-tester.js';
+import { FlashError } from '../../ota-dashboard/public/flasher/avr-flash.js';
 import { FakePort } from './fake-port.mjs';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));

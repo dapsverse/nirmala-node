@@ -3,7 +3,7 @@
   {
    "id": "01-login",
    "title": "Sign-in page",
-   "spec": "A centred card titled 'Washable OTA' with the subtitle 'Firmware releases for the laundry kiosks.', a password field labelled 'Admin password', a (disabled, because the field is empty) 'Sign in' button and a small line 'Server: ota.example.com'. No error message."
+   "spec": "A centred card with the Nirmala drop logo and 'Nirmala node', the heading 'Admin login' with the subtitle 'Firmware releases and fleet health for the laundry kiosks.', a password field labelled 'Admin password', a (disabled, because the field is empty) 'Sign in' button, a 'Try the demo (sample data)' button with a short explanation, a small line 'Server: ota.example.com' and the links '← Back to the site' and 'Flasher & tester'. No error message."
   },
   {
    "id": "02-login-error",
@@ -13,7 +13,7 @@
   {
    "id": "03-overview",
    "title": "Overview tab",
-   "spec": "Top bar (logo, 'Washable OTA', 'server v2.0.0', Sign out) and a tab bar (Overview, Nodes with a pill like 6/8, Releases, Device, Backend tester, Activity) with Overview active. Four stat tiles: Nodes 8, Online 6, Need attention 2, Updates pending 1 (assigned-but-not-installed; numbers must be consistent with the Fleet list). A 'Fleet' card listing the problem nodes (Kost Mawar problem, Kampus Barat attention, Apartemen Hijau offline, Pasar Baru offline) with their issues, and a 'Kiosk OTA URL' card with the URL https://ota.example.com/ota/manifest.json, a Copy button and explanatory text."
+   "spec": "Top bar (Nirmala drop logo, 'Nirmala node', 'OTA dashboard · server v2.0.0', a 'Flasher & tester' link, Sign out) and a tab bar (Overview, Nodes with a pill like 6/8, Releases, Device, Backend tester, Activity) with Overview active. Four stat tiles: Nodes 8, Online 6, Need attention 2, Updates pending 1 (assigned-but-not-installed; numbers must be consistent with the Fleet list). A 'Fleet' card listing the problem nodes (Kost Mawar problem, Kampus Barat attention, Apartemen Hijau offline, Pasar Baru offline) with their issues, and a 'Kiosk OTA URL' card with the URL https://ota.example.com/ota/manifest.json, a Copy button and explanatory text."
   },
   {
    "id": "04-nodes",
