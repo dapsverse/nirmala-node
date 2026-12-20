@@ -1,6 +1,6 @@
 # washable - web flasher
 
-A static page that writes both boards over USB from the browser, and [tests the relays](#test-the-relays): **<https://dviviantoro.github.io/washable-node/>**.
+A static page that writes both boards over USB from the browser, and [tests the relays](#test-the-relays): **<https://dviviantoro.github.io/nirmala-node/>**.
 It needs Chrome or Edge on a computer (Web Serial). There is no server of your own to run and no login, and nothing is uploaded from your computer. It can also put the [kiosk's settings](#kiosk-settings) on the board, so they need not be typed on its screen.
 Part of the [washable monorepo](../README.md).
 

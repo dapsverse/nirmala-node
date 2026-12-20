@@ -34,7 +34,7 @@ All pages, wiring and flows: [esp32-kiosk/README.md](esp32-kiosk/README.md) (kio
 
 ## Flash from the browser
 
-**<https://dviviantoro.github.io/washable-node/>** writes both boards from Chrome or Edge on a computer: no PlatformIO, no server, no login.
+**<https://dviviantoro.github.io/nirmala-node/>** writes both boards from Chrome or Edge on a computer: no PlatformIO, no server, no login.
 
 | Board | You need | On the page |
 |---|---|---|
