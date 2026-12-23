@@ -1,6 +1,6 @@
 # Nirmala node - flasher and relay tester
 
-A static page that writes both boards over USB from the browser, and [tests the relays](#test-the-relays): **<https://washable-node.vercel.app/flasher>**.
+A static page that writes both boards over USB from the browser, and [tests the relays](#test-the-relays): **<https://nirmala-node.vercel.app/flasher>**.
 It needs Chrome or Edge on a computer (Web Serial). There is no server of your own to run and no login, and nothing is uploaded from your computer. It can also put the [kiosk's settings](#kiosk-settings) on the board, so they need not be typed on its screen.
 It is the `/flasher` page of the [Nirmala node website](../ota-dashboard/README.md), part of the [monorepo](../README.md). Its files are in [`ota-dashboard/public/flasher/`](../ota-dashboard/public/flasher/); this folder keeps only the page's tests and this README.
 
@@ -46,7 +46,7 @@ Connecting restarts the board, which also opens all relays. Flashing is blocked 
 
 ## Where it is published
 
-The page is served by the Vercel site (project `washable-node`, Root Directory `ota-dashboard`) at `/flasher`, from the files in `ota-dashboard/public/flasher/`.
+The page is served by the Vercel site (Root Directory `ota-dashboard`) at `/flasher`, from the files in `ota-dashboard/public/flasher/`.
 The top bar is the one every page of the site has (Home, Flasher, Admin, and an ID / EN switch), and the dashboard's Device tab links back here.
 The page is in Bahasa Indonesia or English, whichever the visitor chose (the same choice as on the rest of the site, kept in the browser). The USB modules (`avr-flash.js`, `relay-tester.js`, `provision.js`) raise their messages in English, and their tests check those words; `ota-dashboard/public/flasher/messages.js` gives each of them an Indonesian version for the screen, and `test/messages.test.mjs` fails if a new message has none.
 

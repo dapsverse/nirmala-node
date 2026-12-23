@@ -173,7 +173,7 @@ Only `v*` tags are kiosk releases: other firmware (e.g. `relay-v*`) must never b
 
 ## Build and flash
 
-**From the browser:** the [firmware flasher](https://washable-node.vercel.app/flasher) installs the kiosk firmware over USB from Chrome or Edge. Unplug the controller's wire from IO3 (RX0) first, and leave *Erase device* unticked to keep the saved settings. The same page has a form for the kiosk's settings (Wi-Fi, IDs, API, OTA URL, PIN, screen) and sends them over that cable after installing, so nothing has to be typed on the screen ([details](../web-flasher/README.md#kiosk-settings)).
+**From the browser:** the [firmware flasher](https://nirmala-node.vercel.app/flasher) installs the kiosk firmware over USB from Chrome or Edge. Unplug the controller's wire from IO3 (RX0) first, and leave *Erase device* unticked to keep the saved settings. The same page has a form for the kiosk's settings (Wi-Fi, IDs, API, OTA URL, PIN, screen) and sends them over that cable after installing, so nothing has to be typed on the screen ([details](../web-flasher/README.md#kiosk-settings)).
 
 **With [PlatformIO](https://platformio.org/):** run these in `esp32-kiosk/` (or use `pio run -d esp32-kiosk` from the repo root). The platform is pinned (`espressif32@6.12.0`) so every OTA build uses the same core.
 

@@ -15,7 +15,7 @@ Part of the [washable monorepo](../README.md); protocol: [../docs/relay-protocol
 - **5 V board:** the ESP32 cannot take 5 V. Put **1 kΩ between D1 (TXO) and ESP32 GPIO3, and 2 kΩ from GPIO3 to GND**. The other direction (ESP32 TX to RXI) needs nothing.
 - **16 MHz on 3.3 V** is outside the chip's rating (about 13 MHz at 3.3 V). It runs on the bench; do not rely on it in a machine.
 
-There is no USB port on the Pro Mini: flash it through an **FTDI / USB-serial adapter** on the 6-pin header, [from the browser](https://washable-node.vercel.app/flasher) or with PlatformIO (see [Build and flash](#build-and-flash)).
+There is no USB port on the Pro Mini: flash it through an **FTDI / USB-serial adapter** on the 6-pin header, [from the browser](https://nirmala-node.vercel.app/flasher) or with PlatformIO (see [Build and flash](#build-and-flash)).
 The Pro Mini normally ships with the old Arduino bootloader (ATmegaBOOT, 57600 baud). Flashing and the [watchdog](#watchdog) work with it and with Optiboot, so no ISP programmer is needed.
 
 ### Pins used by this firmware
@@ -146,7 +146,7 @@ The kiosk side is `esp32-kiosk/src/relay_link.cpp`; the **Tes relay** page in th
 Set the adapter to the board's voltage and connect it to the FTDI header: GND to GND, its 3V3 or 5V to VCC, its RX to TXO, its TX to RXI, DTR to DTR. DTR resets the board into the bootloader; without that wire, press the reset button as the upload starts.
 Switch the 5 V supply off and unplug the ESP32 TX wire from RXI first.
 
-**From the browser:** open the [firmware flasher](https://washable-node.vercel.app/flasher), choose the board's frequency and voltage, and press *Flash relay driver*. It writes the firmware, reads it back and asks the controller for its version.
+**From the browser:** open the [firmware flasher](https://nirmala-node.vercel.app/flasher), choose the board's frequency and voltage, and press *Flash relay driver*. It writes the firmware, reads it back and asks the controller for its version.
 The same card can then [switch each relay](../web-flasher/README.md#test-the-relays) to check the wiring, without the kiosk.
 
 **With PlatformIO:**

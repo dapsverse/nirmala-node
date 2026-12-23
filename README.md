@@ -34,11 +34,11 @@ All pages, wiring and flows: [esp32-kiosk/README.md](esp32-kiosk/README.md) (kio
 
 ## The website
 
-One Vercel app (`ota-dashboard/`, project `washable-node`) serves everything people use:
+One Vercel app (`ota-dashboard/`) serves everything people use:
 
 | Address | What |
 |---|---|
-| <https://washable-node.vercel.app/> and `/en` | Landing page of Nirmala node: Bahasa Indonesia at `/` (the default) and English at `/en`. Every page has the same top bar with an ID / EN switch that remembers your choice |
+| <https://nirmala-node.vercel.app/> and `/en` | Landing page of Nirmala node: Bahasa Indonesia at `/` (the default) and English at `/en`. Every page has the same top bar with an ID / EN switch that remembers your choice |
 | `/flasher` | **Firmware flasher and relay tester**: writes both boards over USB, no login |
 | `/login` | Admin login. `/login?demo=1` opens the dashboard on sample data, with nothing sent to a server |
 | `/dashboard` | OTA dashboard: nodes, releases, device view, code editor, activity |
@@ -47,7 +47,7 @@ The old GitHub Pages address (`https://dviviantoro.github.io/nirmala-node/`) now
 
 ## Flash from the browser
 
-**<https://washable-node.vercel.app/flasher>** writes both boards from Chrome or Edge on a computer: no PlatformIO, no server, no login.
+**<https://nirmala-node.vercel.app/flasher>** writes both boards from Chrome or Edge on a computer: no PlatformIO, no server, no login.
 
 | Board | You need | On the page |
 |---|---|---|

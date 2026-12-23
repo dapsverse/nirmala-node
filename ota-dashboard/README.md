@@ -48,7 +48,7 @@ The landing page's canonical and share links use the production domain that Verc
 
 What the build needs: `next build` copies ESP Web Tools and the two fonts from `node_modules` into `public/` (`scripts/prepare-flasher.mjs`, not committed), and the firmware the flasher writes is **committed** in `public/flasher/` (`esp32/`, `promini/`, `build.json`), because Vercel has no PlatformIO. After a firmware change run `python3 tools/build_flasher.py` and commit the result; CI fails if it is stale ([details](../web-flasher/README.md#where-it-is-published)).
 
-The project and its address are still called `washable-node` (`washable-node.vercel.app`). If you rename the domain in Vercel, put the new one in `ALLOWED_ORIGINS` (see above) and in the links of the READMEs and of `.github/pages-redirect/`.
+The site's address is `nirmala-node.vercel.app` (it was `washable-node.vercel.app`, which no longer works). If the address changes again, put the new one in `ALLOWED_ORIGINS` (see above) and in the links of the READMEs and of `.github/pages-redirect/`.
 
 ## Local development
 
