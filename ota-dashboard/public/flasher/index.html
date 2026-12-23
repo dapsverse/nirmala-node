@@ -1,46 +1,71 @@
 <!doctype html>
-<html lang="en">
+<html lang="id">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="dark">
-  <meta name="description" content="Write the Nirmala kiosk and relay driver firmware over USB from the browser, put the kiosk's settings on it, and test the relays.">
-  <title>Flasher &amp; tester · Nirmala node</title>
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f4f9fa" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#071f2a" media="(prefers-color-scheme: dark)">
+  <meta name="description" content="Pasang firmware kios dan pengendali relay Nirmala lewat USB dari browser, isi pengaturan kios, dan uji relay.">
+  <title data-id="Flasher &amp; tester · Nirmala node" data-en="Flasher &amp; tester · Nirmala node">Flasher &amp; tester · Nirmala node</title>
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <!-- The language, before the first paint: the same choice (and key) as the rest of the site. Indonesian is the default. -->
+  <script>try { document.documentElement.lang = localStorage.getItem("nirmala-lang") === "en" ? "en" : "id"; } catch (e) {}</script>
   <!-- Every link on this page is absolute (/flasher/...): the site serves it at /flasher as well as /flasher/. -->
+  <link rel="stylesheet" href="/brand/nirmala.css">
   <link rel="stylesheet" href="/flasher/flasher.css">
+  <link rel="preload" href="/fonts/nunito.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/fredoka.woff2" as="font" type="font/woff2" crossorigin>
 </head>
 <body>
-  <div class="bubbles" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+  <a class="skip" href="#main"><span lang="id">Lewati ke konten</span><span lang="en">Skip to the content</span></a>
 
-  <header class="top">
-    <a class="brand" href="/" aria-label="Nirmala node, home">
-      <img src="/brand/nirmala-logo.svg" width="170" height="36" alt="Nirmala">
-      <span>node</span>
-    </a>
-    <nav class="topnav" aria-label="Site">
-      <a href="/">Home</a>
-      <a href="/flasher" aria-current="page">Flasher &amp; tester</a>
-      <a class="pill" href="/login">Admin login</a>
-      <p class="build" id="build" hidden></p>
-    </nav>
+  <!-- The top bar: the same as on every other page (components/site/SiteNav.tsx), styled by /brand/nirmala.css. site.js does the language switch. -->
+  <header class="nv">
+    <div class="nv-in">
+      <a class="nv-brand" href="/" data-home data-aria-id="Nirmala node, beranda" data-aria-en="Nirmala node, home" aria-label="Nirmala node, beranda">
+        <img src="/brand/nirmala-logo.svg" width="143" height="30" alt="Nirmala">
+        <span>node</span>
+      </a>
+      <nav class="nv-links" data-aria-id="Menu utama" data-aria-en="Main menu" aria-label="Menu utama">
+        <a class="nv-home" href="/" data-home><span lang="id">Beranda</span><span lang="en">Home</span></a>
+        <a href="/flasher" aria-current="page">Flasher</a>
+        <a href="/login" id="admin-link">Admin</a>
+      </nav>
+      <div class="nv-lang" role="group" data-aria-id="Bahasa" data-aria-en="Language" aria-label="Bahasa">
+        <button type="button" data-lang="id" aria-current="true">ID</button>
+        <button type="button" data-lang="en">EN</button>
+      </div>
+    </div>
   </header>
 
-  <main>
+  <main id="main">
     <section class="intro">
-      <h1>Two boards, <em>one browser.</em></h1>
-      <p>Connect a board by USB and write its firmware from this page. Do the kiosk and the relay driver one at a time.</p>
-      <p class="alert warn"><b>Switch off the washer and dryer first.</b> Relays can switch while a board is being programmed.</p>
-      <p class="alert bad" id="unsupported" hidden><b>This browser cannot reach USB serial ports.</b> Open this page in Chrome or Edge on a computer.</p>
+      <h1><span lang="id">Dua board, <em>satu browser.</em></span><span lang="en">Two boards, <em>one browser.</em></span></h1>
+      <p>
+        <span lang="id">Hubungkan board lewat USB dan pasang firmware-nya dari halaman ini. Kerjakan kios dan pengendali relay satu per satu.</span>
+        <span lang="en">Connect a board by USB and write its firmware from this page. Do the kiosk and the relay driver one at a time.</span>
+      </p>
+      <p class="alert warn">
+        <span lang="id"><b>Matikan mesin cuci dan pengering dulu.</b> Relay bisa berpindah saat board sedang diprogram.</span>
+        <span lang="en"><b>Switch off the washer and dryer first.</b> Relays can switch while a board is being programmed.</span>
+      </p>
+      <p class="alert bad" id="unsupported" hidden>
+        <span lang="id"><b>Browser ini tidak bisa mengakses port serial USB.</b> Buka halaman ini di Chrome atau Edge di komputer.</span>
+        <span lang="en"><b>This browser cannot reach USB serial ports.</b> Open this page in Chrome or Edge on a computer.</span>
+      </p>
     </section>
 
     <div class="boards">
-      <article class="board kiosk" aria-labelledby="kiosk-title">
+      <article class="card board kiosk" aria-labelledby="kiosk-title">
         <header>
           <div>
             <p class="eyebrow">Board 1</p>
-            <h2 id="kiosk-title">Kiosk</h2>
-            <p class="sub">ESP32-3248S035 touch screen <span data-version="kiosk"></span></p>
+            <h2 id="kiosk-title"><span lang="id">Kios</span><span lang="en">Kiosk</span></h2>
+            <p class="sub">
+              <span lang="id">Layar sentuh ESP32-3248S035</span><span lang="en">ESP32-3248S035 touch screen</span>
+              <span data-version="kiosk"></span>
+            </p>
           </div>
           <svg class="emblem" viewBox="0 0 64 64" aria-hidden="true">
             <circle cx="32" cy="32" r="30"/>
@@ -50,74 +75,116 @@
         </header>
 
         <ol class="steps">
-          <li>Unplug the relay driver's wire from <b>IO3 (RX)</b> on the kiosk.</li>
-          <li>Connect the kiosk to this computer with a USB <b>data</b> cable.</li>
-          <li>Fill in the <b>settings</b> below, or leave them empty.</li>
-          <li>Press <b>Install</b>, pick the serial port and confirm. If asked to erase the device, <b>leave it unticked</b> to keep the saved settings.</li>
-          <li>When it says <b>Installation complete</b>, press <b>Next</b> and close that window: the settings are then sent to the kiosk.</li>
-          <li>Plug the IO3 wire back in.</li>
+          <li>
+            <span lang="id">Cabut kabel pengendali relay dari <b>IO3 (RX)</b> di kios.</span>
+            <span lang="en">Unplug the relay driver's wire from <b>IO3 (RX)</b> on the kiosk.</span>
+          </li>
+          <li>
+            <span lang="id">Sambungkan kios ke komputer ini dengan kabel USB <b>data</b>.</span>
+            <span lang="en">Connect the kiosk to this computer with a USB <b>data</b> cable.</span>
+          </li>
+          <li>
+            <span lang="id">Isi <b>pengaturan</b> di bawah, atau biarkan kosong.</span>
+            <span lang="en">Fill in the <b>settings</b> below, or leave them empty.</span>
+          </li>
+          <li>
+            <span lang="id">Tekan <b>Pasang</b>, pilih port serial, lalu konfirmasi. Jika ditanya apakah perangkat dihapus, <b>biarkan tidak dicentang</b> agar pengaturan yang tersimpan tetap ada.</span>
+            <span lang="en">Press <b>Install</b>, pick the serial port and confirm. If asked to erase the device, <b>leave it unticked</b> to keep the saved settings.</span>
+          </li>
+          <li>
+            <span lang="id">Saat muncul <b>Installation complete</b>, tekan <b>Next</b> lalu tutup jendela itu: pengaturan kemudian dikirim ke kios.</span>
+            <span lang="en">When it says <b>Installation complete</b>, press <b>Next</b> and close that window: the settings are then sent to the kiosk.</span>
+          </li>
+          <li>
+            <span lang="id">Pasang kembali kabel IO3.</span>
+            <span lang="en">Plug the IO3 wire back in.</span>
+          </li>
         </ol>
 
         <form class="settings" id="kiosk-setup" autocomplete="off" novalidate aria-labelledby="settings-title">
-          <h3 id="settings-title">Kiosk settings <span>optional</span></h3>
-          <p class="hint">Put them on the kiosk now, so nobody has to type them on its screen. Empty fields keep what the kiosk has. They go over the USB cable only: this page does not upload or store them.</p>
+          <h3 id="settings-title">
+            <span lang="id">Pengaturan kios</span><span lang="en">Kiosk settings</span>
+            <small><span lang="id">opsional</span><span lang="en">optional</span></small>
+          </h3>
+          <p class="hint">
+            <span lang="id">Isi sekarang ke kios, supaya tidak ada yang perlu mengetiknya di layar kios. Kolom kosong membiarkan isi yang sudah ada di kios. Semuanya hanya lewat kabel USB: halaman ini tidak mengunggah atau menyimpannya.</span>
+            <span lang="en">Put them on the kiosk now, so nobody has to type them on its screen. Empty fields keep what the kiosk has. They go over the USB cable only: this page does not upload or store them.</span>
+          </p>
 
           <fieldset>
             <legend>Wi-Fi</legend>
-            <label>Network name (SSID)<input name="ssid" maxlength="32" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
-            <label>Password<input name="pass" type="password" maxlength="64" autocomplete="new-password" data-secret></label>
+            <label><span lang="id">Nama jaringan (SSID)</span><span lang="en">Network name (SSID)</span><input name="ssid" maxlength="32" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
+            <label><span lang="id">Kata sandi</span><span lang="en">Password</span><input name="pass" type="password" maxlength="64" autocomplete="new-password" data-secret></label>
           </fieldset>
 
           <fieldset>
-            <legend>This machine</legend>
-            <label>Machine ID<input name="mid" maxlength="7" placeholder="03" spellcheck="false"></label>
-            <label>Owner<input name="owner" maxlength="31" placeholder="Laundry name"></label>
-            <label>Owner ID<input name="ownerid" maxlength="31" spellcheck="false"></label>
+            <legend><span lang="id">Mesin ini</span><span lang="en">This machine</span></legend>
+            <label><span lang="id">ID mesin</span><span lang="en">Machine ID</span><input name="mid" maxlength="7" placeholder="03" spellcheck="false"></label>
+            <label><span lang="id">Pemilik</span><span lang="en">Owner</span><input name="owner" maxlength="31" placeholder="Nama laundry" data-ph-id="Nama laundry" data-ph-en="Laundry name"></label>
+            <label><span lang="id">ID pemilik</span><span lang="en">Owner ID</span><input name="ownerid" maxlength="31" spellcheck="false"></label>
           </fieldset>
 
           <fieldset>
             <legend>Server</legend>
             <label class="wide">API URL<input name="apiurl" type="url" maxlength="95" placeholder="https://api.example.com" spellcheck="false"></label>
-            <label class="wide">API key<input name="apikey" type="password" maxlength="63" autocomplete="new-password" data-secret></label>
-            <p class="hint wide">The kiosk saves these two; this firmware version does not call a server with them yet.</p>
-            <label class="wide">Update (OTA) manifest URL<input name="otaurl" type="url" maxlength="159" placeholder="https://your-server.example.com/ota/manifest.json" spellcheck="false"></label>
+            <label class="wide"><span lang="id">Kunci API</span><span lang="en">API key</span><input name="apikey" type="password" maxlength="63" autocomplete="new-password" data-secret></label>
+            <p class="hint wide">
+              <span lang="id">Kios menyimpan keduanya; versi firmware ini belum memakainya untuk memanggil server.</span>
+              <span lang="en">The kiosk saves these two; this firmware version does not call a server with them yet.</span>
+            </p>
+            <label class="wide"><span lang="id">URL manifest pembaruan (OTA)</span><span lang="en">Update (OTA) manifest URL</span><input name="otaurl" type="url" maxlength="159" placeholder="https://your-server.example.com/ota/manifest.json" spellcheck="false"></label>
           </fieldset>
 
           <fieldset>
-            <legend>Admin PIN</legend>
-            <label>New PIN, 6 digits<input name="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password" data-secret></label>
-            <label>Current admin PIN<input name="oldpin" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password" data-secret></label>
-            <p class="hint wide">A new kiosk uses 123456: change it. The current PIN is needed only if the kiosk already has its own.</p>
+            <legend><span lang="id">PIN admin</span><span lang="en">Admin PIN</span></legend>
+            <label><span lang="id">PIN baru, 6 digit</span><span lang="en">New PIN, 6 digits</span><input name="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password" data-secret></label>
+            <label><span lang="id">PIN admin saat ini</span><span lang="en">Current admin PIN</span><input name="oldpin" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password" data-secret></label>
+            <p class="hint wide">
+              <span lang="id">Kios baru memakai 123456: ganti PIN itu. PIN saat ini hanya perlu diisi jika kios sudah punya PIN sendiri.</span>
+              <span lang="en">A new kiosk uses 123456: change it. The current PIN is needed only if the kiosk already has its own.</span>
+            </p>
           </fieldset>
 
           <fieldset>
-            <legend>Screen</legend>
-            <label>Language<select name="lang"><option value="">Keep</option><option value="0">Bahasa Indonesia</option><option value="1">English</option></select></label>
-            <label>Theme<select name="theme"><option value="">Keep</option><option value="0">Dark</option><option value="1">Light</option></select></label>
-            <label>Brightness, 20–100 %<input name="bright" type="number" min="20" max="100" placeholder="Keep"></label>
-            <label>Demo mode<select name="demo"><option value="">Keep</option><option value="0">Off: real cycle times</option><option value="1">On: 1 minute runs in 1 second</option></select></label>
-            <p class="hint wide">A new kiosk starts in demo mode. Turn it off for a real machine.</p>
+            <legend><span lang="id">Layar</span><span lang="en">Screen</span></legend>
+            <label><span lang="id">Bahasa</span><span lang="en">Language</span>
+              <select name="lang"><option value="" data-id="Pertahankan" data-en="Keep">Pertahankan</option><option value="0">Bahasa Indonesia</option><option value="1">English</option></select></label>
+            <label><span lang="id">Tema</span><span lang="en">Theme</span>
+              <select name="theme"><option value="" data-id="Pertahankan" data-en="Keep">Pertahankan</option><option value="0" data-id="Gelap" data-en="Dark">Gelap</option><option value="1" data-id="Terang" data-en="Light">Terang</option></select></label>
+            <label><span lang="id">Kecerahan, 20–100 %</span><span lang="en">Brightness, 20–100 %</span><input name="bright" type="number" min="20" max="100" placeholder="Pertahankan" data-ph-id="Pertahankan" data-ph-en="Keep"></label>
+            <label><span lang="id">Mode demo</span><span lang="en">Demo mode</span>
+              <select name="demo"><option value="" data-id="Pertahankan" data-en="Keep">Pertahankan</option><option value="0" data-id="Mati: waktu siklus sebenarnya" data-en="Off: real cycle times">Mati: waktu siklus sebenarnya</option><option value="1" data-id="Nyala: 1 menit berjalan 1 detik" data-en="On: 1 minute runs in 1 second">Nyala: 1 menit berjalan 1 detik</option></select></label>
+            <p class="hint wide">
+              <span lang="id">Kios baru dimulai dalam mode demo. Matikan untuk mesin sungguhan.</span>
+              <span lang="en">A new kiosk starts in demo mode. Turn it off for a real machine.</span>
+            </p>
           </fieldset>
 
-          <label class="reveal"><input type="checkbox" id="reveal"> Show passwords, key and PIN</label>
+          <label class="reveal"><input type="checkbox" id="reveal"> <span lang="id">Tampilkan kata sandi, kunci, dan PIN</span><span lang="en">Show passwords, key and PIN</span></label>
         </form>
 
         <esp-web-install-button manifest="/flasher/esp32/manifest.json">
-          <button class="go" slot="activate" type="button">Install kiosk firmware</button>
-          <span class="hint" slot="unsupported">Needs Chrome or Edge on a computer.</span>
-          <span class="hint" slot="not-allowed">Open this page over https.</span>
+          <button class="btn primary lg block" slot="activate" type="button"><span lang="id">Pasang firmware kios</span><span lang="en">Install kiosk firmware</span></button>
+          <span class="hint" slot="unsupported"><span lang="id">Butuh Chrome atau Edge di komputer.</span><span lang="en">Needs Chrome or Edge on a computer.</span></span>
+          <span class="hint" slot="not-allowed"><span lang="id">Buka halaman ini lewat https.</span><span lang="en">Open this page over https.</span></span>
         </esp-web-install-button>
-        <p class="hint" id="kiosk-hint">No port in the list? Try another cable, or install the CH340 USB driver.</p>
-        <button class="ghost" id="send-settings" type="button" disabled>Send settings only</button>
-        <p class="hint">For a kiosk that already has this firmware. Same wiring as for installing.</p>
+        <p class="hint" id="kiosk-hint">
+          <span lang="id">Port tidak muncul di daftar? Coba kabel lain, atau pasang driver USB CH340.</span>
+          <span lang="en">No port in the list? Try another cable, or install the CH340 USB driver.</span>
+        </p>
+        <button class="btn block" id="send-settings" type="button" disabled><span lang="id">Kirim pengaturan saja</span><span lang="en">Send settings only</span></button>
+        <p class="hint">
+          <span lang="id">Untuk kios yang sudah memakai firmware ini. Pengkabelan sama seperti saat memasang.</span>
+          <span lang="en">For a kiosk that already has this firmware. Same wiring as for installing.</span>
+        </p>
         <p class="status" id="setup-status" aria-live="polite"></p>
       </article>
 
-      <article class="board driver" aria-labelledby="driver-title">
+      <article class="card board driver" aria-labelledby="driver-title">
         <header>
           <div>
             <p class="eyebrow">Board 2</p>
-            <h2 id="driver-title">Relay driver</h2>
+            <h2 id="driver-title"><span lang="id">Pengendali relay</span><span lang="en">Relay driver</span></h2>
             <p class="sub">Arduino <b>Pro Mini</b> (ATmega328P) <span data-version="relay"></span></p>
           </div>
           <svg class="emblem" viewBox="0 0 64 64" aria-hidden="true">
@@ -128,45 +195,66 @@
         </header>
 
         <fieldset class="setup" id="setup">
-          <legend>Your board</legend>
+          <legend><span lang="id">Board Anda</span><span lang="en">Your board</span></legend>
           <div class="choice" role="radiogroup" aria-labelledby="mhz-label">
-            <span id="mhz-label">Frequency</span>
+            <span id="mhz-label"><span lang="id">Frekuensi</span><span lang="en">Frequency</span></span>
             <label><input type="radio" name="mhz" value="8"><span>8 MHz</span></label>
             <label><input type="radio" name="mhz" value="16"><span>16 MHz</span></label>
           </div>
           <div class="choice" role="radiogroup" aria-labelledby="volt-label">
-            <span id="volt-label">Voltage</span>
+            <span id="volt-label"><span lang="id">Tegangan</span><span lang="en">Voltage</span></span>
             <label><input type="radio" name="volt" value="3.3"><span>3.3 V</span></label>
             <label><input type="radio" name="volt" value="5"><span>5 V</span></label>
           </div>
-          <p class="hint">The crystal on the board is marked 8 or 16. The voltage is usually printed on the back.</p>
+          <p class="hint">
+            <span lang="id">Kristal di board bertanda 8 atau 16. Tegangan biasanya tercetak di bagian belakang.</span>
+            <span lang="en">The crystal on the board is marked 8 or 16. The voltage is usually printed on the back.</span>
+          </p>
         </fieldset>
-        <p class="alert warn" id="note-fast" hidden><b>Above the chip's rating.</b> At 3.3 V the ATmega328P is rated to about 13 MHz. It runs on the bench, but don't rely on it in a machine.</p>
-        <p class="alert warn" id="note-5v" hidden><b>5 V board: protect the kiosk.</b> The ESP32 cannot take 5 V. Put 1 kΩ between <b>TXO</b> and the kiosk's RX, and 2 kΩ from the kiosk's RX to GND.</p>
+        <p class="alert warn" id="note-fast" hidden>
+          <span lang="id"><b>Di atas batas chip.</b> Pada 3,3 V ATmega328P dirancang sampai sekitar 13 MHz. Di meja uji masih jalan, tetapi jangan diandalkan di dalam mesin.</span>
+          <span lang="en"><b>Above the chip's rating.</b> At 3.3 V the ATmega328P is rated to about 13 MHz. It runs on the bench, but don't rely on it in a machine.</span>
+        </p>
+        <p class="alert warn" id="note-5v" hidden>
+          <span lang="id"><b>Board 5 V: lindungi kios.</b> ESP32 tidak tahan 5 V. Pasang 1 kΩ antara <b>TXO</b> dan RX kios, dan 2 kΩ dari RX kios ke GND.</span>
+          <span lang="en"><b>5 V board: protect the kiosk.</b> The ESP32 cannot take 5 V. Put 1 kΩ between <b>TXO</b> and the kiosk's RX, and 2 kΩ from the kiosk's RX to GND.</span>
+        </p>
 
         <ol class="steps">
-          <li>Switch off the 5 V supply and unplug the kiosk's wire from <b>RXI (D0)</b>.</li>
-          <li>Connect a USB-serial adapter <b id="adapter-volt">at your board's voltage</b> to the 6-pin header:
+          <li>
+            <span lang="id">Matikan catu daya 5 V dan cabut kabel kios dari <b>RXI (D0)</b>.</span>
+            <span lang="en">Switch off the 5 V supply and unplug the kiosk's wire from <b>RXI (D0)</b>.</span>
+          </li>
+          <li>
+            <span lang="id">Sambungkan adaptor USB-serial</span><span lang="en">Connect a USB-serial adapter</span>
+            <b id="adapter-volt"></b>
+            <span lang="id">ke header 6 pin:</span><span lang="en">to the 6-pin header:</span>
             <table class="pins">
-              <thead><tr><th scope="col">Adapter</th><th scope="col">Pro Mini</th></tr></thead>
+              <thead><tr><th scope="col"><span lang="id">Adaptor</span><span lang="en">Adapter</span></th><th scope="col">Pro Mini</th></tr></thead>
               <tbody>
                 <tr><td>GND</td><td>GND</td></tr>
-                <tr><td id="adapter-pin">3V3 or 5V</td><td>VCC</td></tr>
+                <tr><td id="adapter-pin">3V3 / 5V</td><td>VCC</td></tr>
                 <tr><td>TXD</td><td>RXI</td></tr>
                 <tr><td>RXD</td><td>TXO</td></tr>
-                <tr><td>DTR</td><td>DTR (or GRN)</td></tr>
+                <tr><td>DTR</td><td>DTR (<span lang="id">atau</span><span lang="en">or</span> GRN)</td></tr>
               </tbody>
             </table>
           </li>
-          <li>Press <b>Flash</b> and pick the adapter's port.</li>
-          <li>Unplug the adapter, then plug the kiosk's wire back into RXI.</li>
+          <li>
+            <span lang="id">Tekan <b>Pasang firmware</b> dan pilih port adaptor.</span>
+            <span lang="en">Press <b>Flash</b> and pick the adapter's port.</span>
+          </li>
+          <li>
+            <span lang="id">Cabut adaptor, lalu pasang kembali kabel kios ke RXI.</span>
+            <span lang="en">Unplug the adapter, then plug the kiosk's wire back into RXI.</span>
+          </li>
         </ol>
 
-        <button class="go" id="flash-driver" type="button" disabled>Flash relay driver</button>
-        <p class="hint" id="flash-blocked" hidden>Disconnect the tester below to flash.</p>
+        <button class="btn primary lg block" id="flash-driver" type="button" disabled>Flash</button>
+        <p class="hint" id="flash-blocked" hidden></p>
 
         <div class="progress" id="progress" data-state="idle">
-          <svg class="porthole" viewBox="0 0 120 120" role="progressbar" aria-label="Flashing progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+          <svg class="porthole" viewBox="0 0 120 120" role="progressbar" data-aria-id="Kemajuan pemasangan firmware" data-aria-en="Flashing progress" aria-label="Kemajuan pemasangan firmware" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
             <defs><clipPath id="glass"><circle cx="60" cy="60" r="45"/></clipPath></defs>
             <circle class="rim" cx="60" cy="60" r="55"/>
             <circle class="glass" cx="60" cy="60" r="45"/>
@@ -178,36 +266,40 @@
             <path class="shine" d="M29 45a34 34 0 0 1 22-18"/>
             <text id="percent" x="60" y="68" text-anchor="middle"></text>
           </svg>
-          <p class="status" id="status" aria-live="polite">Ready. Connect the adapter, then press Flash.</p>
+          <p class="status" id="status" aria-live="polite"></p>
         </div>
         <details class="log"><summary>Log</summary><pre id="log"></pre></details>
 
         <section class="tester" aria-labelledby="tester-title">
-          <h3 id="tester-title">Test the relays</h3>
-          <p class="alert warn"><b>Real relays, real loads.</b> Keep the washer and dryer switched off unless you mean to run them.</p>
+          <h3 id="tester-title"><span lang="id">Uji relay</span><span lang="en">Test the relays</span></h3>
+          <p class="alert warn">
+            <span lang="id"><b>Relay sungguhan, beban sungguhan.</b> Biarkan mesin cuci dan pengering mati kecuali Anda memang ingin menjalankannya.</span>
+            <span lang="en"><b>Real relays, real loads.</b> Keep the washer and dryer switched off unless you mean to run them.</span>
+          </p>
           <ul class="needs">
-            <li>Flash the driver first, and power the relay board.</li>
-            <li>Same adapter wires as above, kiosk wire still off <b>RXI</b>.</li>
-            <li>If the 5 V supply already powers the Pro Mini, leave the adapter's <b>power</b> wire off.</li>
+            <li><span lang="id">Pasang firmware pengendali lebih dulu, dan beri daya ke papan relay.</span><span lang="en">Flash the driver first, and power the relay board.</span></li>
+            <li><span lang="id">Kabel adaptor sama seperti di atas, kabel kios masih terlepas dari <b>RXI</b>.</span><span lang="en">Same adapter wires as above, kiosk wire still off <b>RXI</b>.</span></li>
+            <li><span lang="id">Jika catu daya 5 V sudah memberi daya ke Pro Mini, lepas kabel <b>daya</b> adaptor.</span><span lang="en">If the 5 V supply already powers the Pro Mini, leave the adapter's <b>power</b> wire off.</span></li>
           </ul>
-          <button class="go" id="test-connect" type="button" disabled>Connect tester</button>
+          <button class="btn primary lg block" id="test-connect" type="button" disabled></button>
           <div class="relays">
-            <button class="relay wash" type="button" data-relay="1" aria-pressed="false" disabled><b>Relay 1</b><span>wash · pin A0</span><em>–</em></button>
-            <button class="relay wash" type="button" data-relay="2" aria-pressed="false" disabled><b>Relay 2</b><span>wash · pin A1</span><em>–</em></button>
-            <button class="relay dry" type="button" data-relay="3" aria-pressed="false" disabled><b>Relay 3</b><span>dry · pin D7</span><em>–</em></button>
-            <button class="relay dry" type="button" data-relay="4" aria-pressed="false" disabled><b>Relay 4</b><span>dry · pin D6</span><em>–</em></button>
+            <button class="relay wash" type="button" data-relay="1" aria-pressed="false" disabled><b>Relay 1</b><span><span lang="id">cuci</span><span lang="en">wash</span> · pin A0</span><em>–</em></button>
+            <button class="relay wash" type="button" data-relay="2" aria-pressed="false" disabled><b>Relay 2</b><span><span lang="id">cuci</span><span lang="en">wash</span> · pin A1</span><em>–</em></button>
+            <button class="relay dry" type="button" data-relay="3" aria-pressed="false" disabled><b>Relay 3</b><span><span lang="id">kering</span><span lang="en">dry</span> · pin D7</span><em>–</em></button>
+            <button class="relay dry" type="button" data-relay="4" aria-pressed="false" disabled><b>Relay 4</b><span><span lang="id">kering</span><span lang="en">dry</span> · pin D6</span><em>–</em></button>
           </div>
-          <button class="off" id="test-off" type="button" disabled>All off</button>
-          <p class="status" id="test-status" aria-live="polite">Not connected.</p>
+          <button class="btn danger block off" id="test-off" type="button" disabled><span lang="id">Matikan semua</span><span lang="en">All off</span></button>
+          <p class="status" id="test-status" aria-live="polite"></p>
         </section>
       </article>
     </div>
   </main>
 
   <footer>
-    <p>Your browser writes the firmware over USB. Nothing is uploaded.</p>
-    <p><a href="/">Nirmala node home</a> · <a href="/login">Admin login</a></p>
-    <p><a id="repo" hidden>Source, wiring diagrams and protocol on GitHub</a></p>
+    <p><span lang="id">Browser Anda menulis firmware lewat USB. Tidak ada yang diunggah.</span><span lang="en">Your browser writes the firmware over USB. Nothing is uploaded.</span></p>
+    <p><a href="/" data-home><span lang="id">Beranda Nirmala node</span><span lang="en">Nirmala node home</span></a> · <a href="/login"><span lang="id">Masuk admin</span><span lang="en">Admin login</span></a></p>
+    <p><a id="repo" hidden><span lang="id">Kode sumber, diagram kabel, dan protokol di GitHub</span><span lang="en">Source, wiring diagrams and protocol on GitHub</span></a></p>
+    <p class="build" id="build" hidden></p>
   </footer>
 
   <script type="module" src="/flasher/vendor/esp-web-tools/install-button.js"></script>

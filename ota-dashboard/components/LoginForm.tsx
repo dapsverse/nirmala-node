@@ -1,13 +1,15 @@
 "use client";
 
 import { useState } from "react";
-import { API_URL, DEMO_TOKEN, api } from "@/lib/api";
-import { Mark } from "@/components/site/NirmalaLogo";
+import { API_URL, ApiError, DEMO_TOKEN, api } from "@/lib/api";
+import { errorText } from "@/lib/errors";
+import { useLang } from "@/lib/i18n";
 
 export function LoginForm({ onLogin }: { onLogin: (token: string) => void }) {
+  const { t } = useLang();
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);      // kept as it came, so it is shown in the language chosen at the time of reading
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -21,32 +23,34 @@ export function LoginForm({ onLogin }: { onLogin: (token: string) => void }) {
       });
       onLogin(r.token);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Login failed");
+      setError(err ?? new Error());
     } finally {
       setBusy(false);
     }
   }
 
+  const message = error === null ? null : error instanceof ApiError && error.status === 401
+    ? t("Wrong password.", "Kata sandi salah.")
+    : errorText(error, t, t("Could not sign in.", "Gagal masuk."));
+
   return (
-    <main className="center">
+    <main className="center" id="main">
       <form className="card narrow stack" onSubmit={submit}>
         <div>
-          <a className="brand-link" href="/" aria-label="Nirmala node, home"><Mark className="logo-mark" /><strong>Nirmala node</strong></a>
-          <h1>Admin login</h1>
-          <p className="muted">Firmware releases and fleet health for the laundry kiosks.</p>
+          <h1>{t("Admin login", "Masuk admin")}</h1>
+          <p className="muted">{t("Firmware releases and fleet health for the laundry kiosks.", "Rilis firmware dan kesehatan armada untuk kios laundry.")}</p>
         </div>
         <label className="field">
-          <span>Admin password</span>
+          <span>{t("Admin password", "Kata sandi admin")}</span>
           <input type="password" autoFocus autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
         </label>
-        {error && <p className="alert error" role="alert">{error}</p>}
-        <button className="btn primary" disabled={busy || !password}>{busy ? "Signing in…" : "Sign in"}</button>
+        {message && <p className="alert error" role="alert">{message}</p>}
+        <button className="btn primary block" disabled={busy || !password}>{busy ? t("Signing in…", "Sedang masuk…") : t("Sign in", "Masuk")}</button>
         <div className="demo-cta stack tight">
-          <button type="button" className="btn" onClick={() => onLogin(DEMO_TOKEN)}>Try the demo (sample data)</button>
-          <p className="muted small">Explore every tab with made-up nodes, releases, a code editor and the interactive kiosk. Nothing is sent to a server.</p>
+          <button type="button" className="btn block" onClick={() => onLogin(DEMO_TOKEN)}>{t("Try the demo (sample data)", "Coba demo (data contoh)")}</button>
+          <p className="muted small">{t("Explore every tab with made-up nodes, releases, a code editor and the interactive kiosk. Nothing is sent to a server.", "Jelajahi semua tab dengan node dan rilis contoh, editor kode, dan kios interaktif. Tidak ada yang dikirim ke server.")}</p>
         </div>
         <p className="muted small">Server: {new URL(API_URL).host}</p>
-        <p className="small"><a href="/">← Back to the site</a> · <a href="/flasher">Flasher &amp; tester</a></p>
       </form>
     </main>
   );

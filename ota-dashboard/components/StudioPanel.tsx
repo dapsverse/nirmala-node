@@ -4,12 +4,18 @@ import dynamic from "next/dynamic";
 import { loader } from "@monaco-editor/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, api, downloadFile, type FileEntry, type JobInfo, type Release, type StudioStatus } from "@/lib/api";
+import { errorText } from "@/lib/errors";
 import { fmtBytes } from "@/lib/format";
+import { useLang } from "@/lib/i18n";
 import { JobLog } from "./JobLog";
 
 loader.config({ paths: { vs: "https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min/vs" } });
-const Editor = dynamic(() => import("@monaco-editor/react").then((m) => m.Editor), { ssr: false, loading: () => <p className="muted pad">Loading editor…</p> });
-const DiffEditor = dynamic(() => import("@monaco-editor/react").then((m) => m.DiffEditor), { ssr: false, loading: () => <p className="muted pad">Loading editor…</p> });
+function EditorLoading() {
+  const { t } = useLang();
+  return <p className="muted pad">{t("Loading editor…", "Memuat editor…")}</p>;
+}
+const Editor = dynamic(() => import("@monaco-editor/react").then((m) => m.Editor), { ssr: false, loading: () => <EditorLoading /> });
+const DiffEditor = dynamic(() => import("@monaco-editor/react").then((m) => m.DiffEditor), { ssr: false, loading: () => <EditorLoading /> });
 
 interface OpenFile {
   path: string;
@@ -32,6 +38,7 @@ function useDark(): boolean {
 
 export function StudioPanel(props: { token: string; releases: Release[]; onReleased: () => void; onUnauthorized: () => void; onStudioChanged: () => void }) {
   const { token, releases, onReleased, onUnauthorized, onStudioChanged } = props;
+  const { t } = useLang();
   const dark = useDark();
   const [files, setFiles] = useState<FileEntry[]>([]);
   const [open, setOpen] = useState<OpenFile | null>(null);
@@ -48,8 +55,8 @@ export function StudioPanel(props: { token: string; releases: Release[]; onRelea
 
   const fail = useCallback((e: unknown) => {
     if (e instanceof ApiError && e.status === 401) onUnauthorized();
-    else setMsg({ kind: "error", text: e instanceof Error ? e.message : "Request failed" });
-  }, [onUnauthorized]);
+    else setMsg({ kind: "error", text: errorText(e, t) });
+  }, [onUnauthorized, t]);
 
   const loadFiles = useCallback(async () => {
     try {
@@ -86,7 +93,7 @@ export function StudioPanel(props: { token: string; releases: Release[]; onRelea
 
   async function openFile(p: string) {
     const cur = openRef.current;
-    if (cur && cur.content !== cur.saved && cur.path !== p && !window.confirm(`Discard unsaved changes in ${cur.path}?`)) return;
+    if (cur && cur.content !== cur.saved && cur.path !== p && !window.confirm(t(`Discard unsaved changes in ${cur.path}?`, `Buang perubahan yang belum disimpan di ${cur.path}?`))) return;
     try {
       const r = await api<{ path: string; content: string; base: string | null }>(`/api/workspace/file?path=${encodeURIComponent(p)}`, token);
       setOpen({ path: r.path, content: r.content, saved: r.content, base: r.base });
@@ -102,15 +109,15 @@ export function StudioPanel(props: { token: string; releases: Release[]; onRelea
     try {
       await api(`/api/workspace/file`, token, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path: cur.path, content: cur.content }) });
       setOpen((o) => (o && o.path === cur.path ? { ...o, saved: cur.content } : o));
-      setMsg({ kind: "ok", text: `Saved ${cur.path}` });
+      setMsg({ kind: "ok", text: t(`Saved ${cur.path}`, `${cur.path} disimpan`) });
       loadFiles();
     } catch (e) {
       fail(e);
     }
-  }, [token, fail, loadFiles]);
+  }, [token, fail, loadFiles, t]);
 
   async function revert() {
-    if (!open || !window.confirm(`Restore ${open.path} to the repository version? Your edits to it are lost.`)) return;
+    if (!open || !window.confirm(t(`Restore ${open.path} to the repository version? Your edits to it are lost.`, `Kembalikan ${open.path} ke versi repositori? Perubahan Anda padanya hilang.`))) return;
     try {
       await api("/api/workspace/revert", token, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path: open.path }) });
       await openRefresh(open.path);
@@ -125,12 +132,12 @@ export function StudioPanel(props: { token: string; releases: Release[]; onRelea
   }
 
   async function resetAll() {
-    if (!window.confirm("Throw away ALL edits and copy the code from the repository again?")) return;
+    if (!window.confirm(t("Throw away ALL edits and copy the code from the repository again?", "Buang SEMUA perubahan dan salin ulang kode dari repositori?"))) return;
     try {
       await api("/api/workspace/reset", token, { method: "POST" });
       setOpen(null);
       await loadFiles();
-      setMsg({ kind: "ok", text: "Workspace reset to the repository code." });
+      setMsg({ kind: "ok", text: t("Workspace reset to the repository code.", "Ruang kerja dikembalikan ke kode repositori.") });
     } catch (e) {
       fail(e);
     }
@@ -178,7 +185,7 @@ export function StudioPanel(props: { token: string; releases: Release[]; onRelea
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ notes: notes.trim(), min_version: minVersion.trim() }),
       });
-      setMsg({ kind: "ok", text: `v${r.version} added to Releases. Pick the nodes that should get it on the Nodes tab.` });
+      setMsg({ kind: "ok", text: t(`v${r.version} added to Releases. Pick the nodes that should get it on the Nodes tab.`, `v${r.version} ditambahkan ke Rilis. Pilih node yang harus menerimanya di tab Node.`) });
       onReleased();
     } catch (e) {
       fail(e);
@@ -202,27 +209,29 @@ export function StudioPanel(props: { token: string; releases: Release[]; onRelea
     <section className="stack">
       <div className="card stack">
         <div className="row between wrap">
-          <h2>Firmware source</h2>
+          <h2>{t("Firmware source", "Sumber firmware")}</h2>
           <div className="row wrap">
-            <span className="muted small">{modifiedCount ? `${modifiedCount} file${modifiedCount > 1 ? "s" : ""} changed from the repo` : "unchanged from the repo"}</span>
-            <button className="btn small" onClick={() => downloadFile(token, "/api/workspace/patch", "dashboard-edits.patch").catch(fail)} disabled={!modifiedCount}>Download patch</button>
-            <button className="btn small danger" onClick={resetAll} disabled={!!building}>Reset all</button>
+            <span className="muted small">{modifiedCount ? t(`${modifiedCount} file${modifiedCount > 1 ? "s" : ""} changed from the repo`, `${modifiedCount} berkas berbeda dari repositori`) : t("unchanged from the repo", "sama dengan repositori")}</span>
+            <button className="btn small" onClick={() => downloadFile(token, "/api/workspace/patch", "dashboard-edits.patch").catch(fail)} disabled={!modifiedCount}>{t("Download patch", "Unduh patch")}</button>
+            <button className="btn small danger" onClick={resetAll} disabled={!!building}>{t("Reset all", "Reset semua")}</button>
           </div>
         </div>
         <p className="muted small">
-          You are editing a private copy of <code>esp32-kiosk/</code> on the server, not the git repository. Use <b>Download patch</b> to bring your changes back with <code>git apply</code>.
-          Set the version in <code>esp32-kiosk/src/version.h</code> before building: it must be higher than what the kiosks run.
+          {t(
+            <>You are editing a private copy of <code>esp32-kiosk/</code> on the server, not the git repository. Use <b>Download patch</b> to bring your changes back with <code>git apply</code>. Set the version in <code>esp32-kiosk/src/version.h</code> before building: it must be higher than what the kiosks run.</>,
+            <>Anda mengedit salinan pribadi <code>esp32-kiosk/</code> di server, bukan repositori git. Pakai <b>Unduh patch</b> untuk membawa perubahan Anda kembali dengan <code>git apply</code>. Atur versi di <code>esp32-kiosk/src/version.h</code> sebelum build: harus lebih tinggi dari yang dijalankan kios.</>,
+          )}
         </p>
 
         <div className="studio">
-          <nav className="files" aria-label="Files">
+          <nav className="files" aria-label={t("Files", "Berkas")}>
             {tree.map(([dir, list]) => (
               <div key={dir}>
                 <div className="dir muted small">{dir}/</div>
                 {list.map((f) => (
                   <button key={f.path} className={`file ${open?.path === f.path ? "on" : ""}`} onClick={() => openFile(f.path)}>
                     <span>{f.path.slice(dir.length + 1)}</span>
-                    {f.modified && <i className="dot" title="changed from the repo" />}
+                    {f.modified && <i className="dot" title={t("changed from the repo", "berbeda dari repositori")} />}
                   </button>
                 ))}
               </div>
@@ -233,9 +242,9 @@ export function StudioPanel(props: { token: string; releases: Release[]; onRelea
             <div className="editor-bar row between wrap">
               <span className="mono small">{open?.path ?? "–"}{dirty ? " ●" : ""}</span>
               <span className="row wrap">
-                <label className="check small"><input type="checkbox" checked={diff} onChange={(e) => setDiff(e.target.checked)} disabled={!open?.base} /> Diff vs repo</label>
-                <button className="btn small" onClick={revert} disabled={!open || open.base === open.saved}>Revert file</button>
-                <button className="btn small primary" onClick={save} disabled={!dirty}>Save (Ctrl+S)</button>
+                <label className="check small"><input type="checkbox" checked={diff} onChange={(e) => setDiff(e.target.checked)} disabled={!open?.base} /> {t("Diff vs repo", "Beda dengan repo")}</label>
+                <button className="btn small" onClick={revert} disabled={!open || open.base === open.saved}>{t("Revert file", "Kembalikan berkas")}</button>
+                <button className="btn small primary" onClick={save} disabled={!dirty}>{t("Save (Ctrl+S)", "Simpan (Ctrl+S)")}</button>
               </span>
             </div>
             <div className="editor-box">
@@ -263,7 +272,7 @@ export function StudioPanel(props: { token: string; releases: Release[]; onRelea
                   options={{ readOnly: true, renderSideBySide: false, renderOverviewRuler: false, enableSplitViewResizing: false, scrollBeyondLastLine: false, minimap: { enabled: false }, fontSize: 13, automaticLayout: true }}
                 />
               )}
-              {!open && <p className="muted pad">Pick a file.</p>}
+              {!open && <p className="muted pad">{t("Pick a file.", "Pilih sebuah berkas.")}</p>}
             </div>
           </div>
         </div>
@@ -272,13 +281,13 @@ export function StudioPanel(props: { token: string; releases: Release[]; onRelea
 
       <div className="card stack">
         <div className="row between wrap">
-          <h2>Build with PlatformIO</h2>
+          <h2>{t("Build with PlatformIO", "Build dengan PlatformIO")}</h2>
           <button className="btn primary" disabled={busy || !!building || studio?.toolchain.pio === false} onClick={startBuild}>
-            {building ? "Building…" : dirty ? "Save and build" : "Build firmware"}
+            {building ? t("Building…", "Membangun…") : dirty ? t("Save and build", "Simpan dan build") : t("Build firmware", "Build firmware")}
           </button>
         </div>
-        {studio && !studio.toolchain.pio && <p className="alert error">PlatformIO is not installed on the server.</p>}
-        <p className="muted small">The server compiles the saved files with <code>pio run</code> (environment esp32-3248s035). The first build downloads the ESP32 toolchain and takes several minutes; later builds take about a minute or two.</p>
+        {studio && !studio.toolchain.pio && <p className="alert error">{t("PlatformIO is not installed on the server.", "PlatformIO belum terpasang di server.")}</p>}
+        <p className="muted small">{t(<>The server compiles the saved files with <code>pio run</code> (environment esp32-3248s035). The first build downloads the ESP32 toolchain and takes several minutes; later builds take about a minute or two.</>, <>Server mengompilasi berkas tersimpan dengan <code>pio run</code> (environment esp32-3248s035). Build pertama mengunduh toolchain ESP32 dan butuh beberapa menit; build berikutnya sekitar satu sampai dua menit.</>)}</p>
         <JobLog token={token} jobId={jobId} onDone={onDone} onUnauthorized={onUnauthorized} />
 
         {res && (
@@ -289,17 +298,17 @@ export function StudioPanel(props: { token: string; releases: Release[]; onRelea
               <span className="muted small">{fmtBytes(Number(res.size))}</span>
               <span className="muted small mono" title={String(res.sha256)}>{String(res.sha256).slice(0, 12)}…</span>
             </div>
-            {!releasable && <p className="alert error">Not releasable: {String(res.problem)}</p>}
-            {releasable && exists && <p className="alert warn">Release v{version} already exists. Raise FW_VERSION in <code>version.h</code> and build again.</p>}
+            {!releasable && <p className="alert error">{t("Not releasable", "Tidak bisa dirilis")}: {String(res.problem)}</p>}
+            {releasable && exists && <p className="alert warn">{t(<>Release v{version} already exists. Raise FW_VERSION in <code>version.h</code> and build again.</>, <>Rilis v{version} sudah ada. Naikkan FW_VERSION di <code>version.h</code> lalu build lagi.</>)}</p>}
             {releasable && !exists && (
               <div className="row wrap">
-                <input type="text" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Release notes (optional)" maxLength={500} aria-label="Release notes" style={{ maxWidth: 320 }} />
-                <input type="text" value={minVersion} onChange={(e) => setMinVersion(e.target.value)} placeholder="Min. version (optional)" pattern="\d+\.\d+\.\d+" aria-label="Minimum version" style={{ maxWidth: 190 }} />
-                <button className="btn primary" disabled={busy} onClick={createRelease}>Add v{version} to releases</button>
+                <input type="text" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder={t("Release notes (optional)", "Catatan rilis (opsional)")} maxLength={500} aria-label={t("Release notes", "Catatan rilis")} style={{ maxWidth: 320 }} />
+                <input type="text" value={minVersion} onChange={(e) => setMinVersion(e.target.value)} placeholder={t("Min. version (optional)", "Versi min. (opsional)")} pattern="\d+\.\d+\.\d+" aria-label={t("Minimum version", "Versi minimum")} style={{ maxWidth: 190 }} />
+                <button className="btn primary" disabled={busy} onClick={createRelease}>{t(`Add v${version} to releases`, `Tambahkan v${version} ke rilis`)}</button>
               </div>
             )}
             <div className="row">
-              <button className="btn small" onClick={() => downloadFile(token, `/api/jobs/${finished!.id}/firmware.bin`, `firmware-${version || finished!.id}.bin`).catch(fail)}>Download .bin</button>
+              <button className="btn small" onClick={() => downloadFile(token, `/api/jobs/${finished!.id}/firmware.bin`, `firmware-${version || finished!.id}.bin`).catch(fail)}>{t("Download .bin", "Unduh .bin")}</button>
             </div>
           </div>
         )}

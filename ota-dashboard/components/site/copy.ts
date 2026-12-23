@@ -1,20 +1,20 @@
 /* The words on the landing page, in English and Bahasa Indonesia. Edit the text here; the layout is in Landing.tsx. */
 
-export type Lang = "en" | "id";
-export const LANG_KEY = "nirmala-lang";    // the language chosen with the EN / ID switch
+import type { Lang } from "@/lib/lang";
+
+export type { Lang };
 
 interface Card { tag: string; name: string; text: string; points: string[] }
 interface Step { image: string; title: string; text: string }
 
 export interface Copy {
   meta: { title: string; description: string };
-  nav: { skip: string; flasher: string; login: string; dashboard: string; language: string; home: string };
   hero: { eyebrow: string; title: string; accent: string; lead: string; flash: string; login: string; demo: string; note: string; alt: string };
   parts: { title: string; lead: string; cards: [Card, Card, Card] };
   flow: { title: string; lead: string; steps: Step[] };
   install: { eyebrow: string; title: string; lead: string; points: string[]; cta: string; hint: string; alt: string };
   admin: { eyebrow: string; title: string; lead: string; points: string[]; login: string; demo: string; alt: string };
-  footer: { line: string; source: string };
+  footer: { line: string; flasher: string; admin: string; source: string };
 }
 
 export const COPY: Record<Lang, Copy> = {
@@ -23,12 +23,11 @@ export const COPY: Record<Lang, Copy> = {
       title: "Nirmala node: self-service laundry kiosk",
       description: "Nirmala node is a touch-screen kiosk and relay controller that runs a washer and a dryer. Customers pick a program and pay with QRIS. Flash, test and update every node from your browser.",
     },
-    nav: { skip: "Skip to the content", flasher: "Flasher & tester", login: "Admin login", dashboard: "Dashboard", language: "Language", home: "Nirmala node, home" },
     hero: {
       eyebrow: "Self-service laundry",
       title: "Wash. Pay.",
       accent: "Done.",
-      lead: "Nirmala node is the touch-screen kiosk and relay controller that run a washer and a dryer on their own. Customers pick a program and pay with QRIS. You flash, test and update every node from your browser.",
+      lead: "A touch-screen kiosk and a relay controller that run a washer and a dryer on their own. Customers pick a program and pay with QRIS. You flash, test and update every node from your browser.",
       flash: "Flash a device",
       login: "Admin login",
       demo: "Try the demo",
@@ -94,7 +93,7 @@ export const COPY: Record<Lang, Copy> = {
       demo: "Try the demo",
       alt: "The dashboard's Nodes tab with sample nodes, their status, firmware and activity",
     },
-    footer: { line: "Nirmala node: laundry kiosk, relay controller and fleet dashboard.", source: "Source on GitHub" },
+    footer: { line: "Nirmala node: laundry kiosk, relay controller and fleet dashboard.", flasher: "Flasher & tester", admin: "Admin", source: "Source on GitHub" },
   },
 
   id: {
@@ -102,12 +101,11 @@ export const COPY: Record<Lang, Copy> = {
       title: "Nirmala node: kios laundry swalayan",
       description: "Nirmala node adalah kios layar sentuh dan pengendali relay yang menjalankan mesin cuci dan pengering. Pelanggan memilih program dan membayar dengan QRIS. Pasang firmware, uji, dan perbarui setiap node dari browser.",
     },
-    nav: { skip: "Lewati ke konten", flasher: "Flasher & tester", login: "Masuk admin", dashboard: "Dashboard", language: "Bahasa", home: "Nirmala node, beranda" },
     hero: {
       eyebrow: "Laundry swalayan",
       title: "Cuci. Bayar.",
       accent: "Beres.",
-      lead: "Nirmala node adalah kios layar sentuh dan pengendali relay yang menjalankan mesin cuci dan pengering secara mandiri. Pelanggan memilih program dan membayar dengan QRIS. Anda memasang firmware, menguji, dan memperbarui setiap node dari browser.",
+      lead: "Kios layar sentuh dan pengendali relay yang menjalankan mesin cuci dan pengering secara mandiri. Pelanggan memilih program dan membayar dengan QRIS. Anda memasang firmware, menguji, dan memperbarui setiap node dari browser.",
       flash: "Pasang firmware",
       login: "Masuk admin",
       demo: "Coba demo",
@@ -168,11 +166,11 @@ export const COPY: Record<Lang, Copy> = {
       eyebrow: "Untuk pemilik",
       title: "Pantau seluruh armada",
       lead: "Masuk dengan kata sandi admin untuk mengelola node dan rilis. Atau buka demo: node contoh, editor kode, dan kios yang bisa disentuh, tanpa mengirim apa pun ke server.",
-      points: ["Nodes: status, versi firmware, dan aktivitas", "Releases: unggah, tetapkan ke node pilihan, pasang semalam", "Device: diagram kabel, pratinjau kios, editor kode"],
+      points: ["Node: status, versi firmware, dan aktivitas", "Rilis: unggah, tetapkan ke node pilihan, pasang semalam", "Perangkat: diagram kabel, pratinjau kios, editor kode"],
       login: "Masuk admin",
       demo: "Coba demo",
-      alt: "Tab Nodes di dashboard dengan node contoh, status, firmware, dan aktivitasnya",
+      alt: "Tab Node di dashboard dengan node contoh, status, firmware, dan aktivitasnya",
     },
-    footer: { line: "Nirmala node: kios laundry, pengendali relay, dan dashboard armada.", source: "Kode sumber di GitHub" },
+    footer: { line: "Nirmala node: kios laundry, pengendali relay, dan dashboard armada.", flasher: "Flasher & tester", admin: "Admin", source: "Kode sumber di GitHub" },
   },
 };

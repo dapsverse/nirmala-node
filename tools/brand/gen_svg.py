@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Writes the Nirmala logo for the website: path data for the React pages (ota-dashboard/components/site/brand-paths.ts) and
-a standalone file for the static flasher page (ota-dashboard/public/brand/nirmala-logo.svg).
+a standalone file that the top bar of every page shows (ota-dashboard/public/brand/nirmala-logo.svg; navy and teal on a light
+page, white and aqua on a dark one, chosen inside the file by prefers-color-scheme).
 
 It uses the geometry that tools/brand/gen_brand.py traced from the logo for the kiosk (the drop with the bloom cut out, and the "nirmala"
 centre lines), so the site and the kiosk screen show the same logo. Run: python3 tools/brand/gen_svg.py
@@ -56,14 +57,17 @@ def wordmark():
 
 
 def lockup(m, w):
-    """The mark and the wordmark side by side on one scale, as on the kiosk's header: a standalone SVG for the static pages."""
+    """The mark and the wordmark side by side on one scale, as on the kiosk's header: a standalone SVG for the top bar.
+    The colours are chosen inside the file: it is shown with <img>, where the page's CSS cannot reach it."""
     x0, y0, mw, mh = (float(v) for v in m["viewBox"].split())
     wx0, wy0, ww, wh = (float(v) for v in w["viewBox"].split())
     cx, cy, r = w["dot"]
-    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{f(x0)} {f(y0)} {f(wx0 + ww - x0)} {f(mh)}" role="img" aria-label="Nirmala">'
-            f'<path fill="#5ce0d4" fill-rule="evenodd" d="{m["d"]}"/>'
-            f'<g fill="none" stroke="#fff" stroke-width="{w["stroke"]}" stroke-linecap="round" stroke-linejoin="round"><path d="{w["d"]}"/></g>'
-            f'<circle cx="{cx}" cy="{cy}" r="{r}" fill="#fff"/></svg>\n')
+    style = ("<style>.m{fill:#0f9d92}.w{stroke:#0a2e3e}.d{fill:#0a2e3e}"
+             "@media (prefers-color-scheme:dark){.m{fill:#5ce0d4}.w{stroke:#fff}.d{fill:#fff}}</style>")
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{f(x0)} {f(y0)} {f(wx0 + ww - x0)} {f(mh)}" role="img" aria-label="Nirmala">{style}'
+            f'<path class="m" fill-rule="evenodd" d="{m["d"]}"/>'
+            f'<g class="w" fill="none" stroke-width="{w["stroke"]}" stroke-linecap="round" stroke-linejoin="round"><path d="{w["d"]}"/></g>'
+            f'<circle class="d" cx="{cx}" cy="{cy}" r="{r}"/></svg>\n')
 
 
 def main():

@@ -1,9 +1,10 @@
-import type { Viewport } from "next";
 import { SiteRoot } from "@/components/site/SiteRoot";
+import { siteViewport } from "@/components/site/viewport";
 
-// The English landing page (/). The Indonesian one (/id) has its own root layout in (site-id), so each is served with the right <html lang>.
-export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#0a2e3e", colorScheme: "dark" };
+// The Indonesian landing page: the main address (/), because Indonesian is the default language. The English one (/en) has its own root layout
+// in (site-en), so each is served with the right <html lang>.
+export const viewport = siteViewport;
 
 export default function Layout({ children }: { children: React.ReactNode }) {
-  return <SiteRoot lang="en">{children}</SiteRoot>;
+  return <SiteRoot lang="id">{children}</SiteRoot>;
 }

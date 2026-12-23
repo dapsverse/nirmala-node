@@ -1,4 +1,8 @@
-import type { Metadata, Viewport } from "next";
+import type { Metadata } from "next";
+import { HeadLinks } from "@/components/site/HeadLinks";
+import { SiteNav } from "@/components/site/SiteNav";
+import { siteViewport } from "@/components/site/viewport";
+import { LangProvider } from "@/lib/i18n";
 import "../globals.css";
 
 // The sign-in page and the dashboard: not for search engines.
@@ -7,12 +11,19 @@ export const metadata: Metadata = {
   description: "Publish and monitor kiosk firmware updates",
   robots: { index: false, follow: false },
 };
-export const viewport: Viewport = { width: "device-width", initialScale: 1, colorScheme: "light dark" };
+export const viewport = siteViewport;
 
+// Indonesian until the visitor picks English; <html lang> is set by LangProvider once the page is in the browser.
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
-      <body>{children}</body>
+    <html lang="id" suppressHydrationWarning>
+      <head><HeadLinks /></head>
+      <body>
+        <LangProvider>
+          <SiteNav />
+          {children}
+        </LangProvider>
+      </body>
     </html>
   );
 }

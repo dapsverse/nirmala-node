@@ -38,13 +38,19 @@ jobs:
           server=$!
           for _ in $(seq 1 30); do curl -fs http://localhost:3000/ >/dev/null && break; sleep 1; done
           failed=0
-          for path in / /id /login /dashboard /flasher /flasher/build.json /flasher/esp32/manifest.json /flasher/esp32/firmware.bin \
+          for path in / /en /login /dashboard /flasher /flasher/build.json /flasher/esp32/manifest.json /flasher/esp32/firmware.bin \
                       /flasher/promini/relay-8mhz.hex /flasher/promini/relay-16mhz.hex /flasher/vendor/esp-web-tools/install-button.js \
-                      /fonts/fredoka.woff2 /fonts/nunito.woff2 /brand/nirmala-logo.svg /icon.svg; do
+                      /flasher/flasher.css /flasher/app.js /flasher/site.js /flasher/messages.js /flasher/avr-flash.js /flasher/relay-tester.js /flasher/provision.js \
+                      /fonts/fredoka.woff2 /fonts/nunito.woff2 /brand/nirmala.css /brand/nirmala-logo.svg /icon.svg \
+                      /site/shot-{flasher,dashboard}-{id,en}-{light,dark}.webp /site/kiosk-id/idle.png /site/kiosk-en/idle.png; do
             code=$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:3000$path")
             echo "$code $path"
             [ "$code" = 200 ] || failed=1
           done
+          # /id was the Indonesian page before Indonesian became the default at /
+          where=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' http://localhost:3000/id)
+          echo "$where /id"
+          [ "$where" = "308 http://localhost:3000/" ] || failed=1
           kill $server
           exit $failed
   esp32-kiosk:

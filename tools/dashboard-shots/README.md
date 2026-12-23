@@ -7,6 +7,8 @@ tools/dashboard-shots/run.sh            # about 20 minutes, 6 of them the live P
 SHOTS_BUILD=0 tools/dashboard-shots/run.sh /tmp/shots   # skip the build, write somewhere else
 ```
 
+The site is Indonesian unless the visitor chose English, so `capture.mjs` saves the English choice in the browser first: the shots, their specs in `pages.json` and the selectors in `capture.mjs` are all English.
+
 It boots a **throwaway** `ota-server` (port 8099, its own temp data folder) and a production build of the dashboard (port 3300) on made-up demo data (`seed.mjs`: 8 kiosks in every state, 2 releases, a few days of activity), drives a real Chromium with Playwright (`capture.mjs`) and stops everything afterwards. The real server and fleet are never touched, and the only hostname in the images is `ota.example.com`.
 
 | File | Job |
@@ -17,14 +19,14 @@ It boots a **throwaway** `ota-server` (port 8099, its own temp data folder) and 
 | `sheets.py` | contact sheets of the kiosk pages and PNG palette optimisation (about 3x smaller) |
 | `gallery.py` | writes `docs/img/dashboard/README.md`, the visual index |
 | `pages.json` | what each page must show (also used as the spec for reviewing the screenshots) |
-| `site-shots.mjs` | not part of `run.sh`: retakes the two screenshots on the website's landing page (the flasher, and the demo dashboard) from a running site, see below |
+| `site-shots.mjs` | not part of `run.sh`: retakes the screenshots on the website's landing page (the flasher, and the demo dashboard) from a running site, see below |
 
 Needs: Node 22.13+, the `ota-server` toolchains (PlatformIO and emsdk, see `ota-server/README.md`), Python 3 with Pillow, and a Chromium (`CHROME_PATH`, or the one Playwright installs: `npx playwright-core install chromium`).
 `KEEP=1` keeps the temp folder (logs, database), `OPTIMIZE=0` keeps the PNGs full-colour, `PIO_BIN` / `EMSDK_DIR` / `API_PORT` / `DASH_PORT` override defaults.
 
 ## Landing page screenshots
 
-The website's landing page shows the flasher and the dashboard (`ota-dashboard/public/site/shot-flasher.webp`, `shot-dashboard.webp`). After a visible change to either page, start the site and retake them:
+The website's landing page shows the flasher and the dashboard, once for each language and colour scheme (`ota-dashboard/public/site/shot-{flasher,dashboard}-{id,en}-{light,dark}.webp`, eight files; the landing page picks the one that matches the visitor). After a visible change to either page, start the site and retake them:
 
 ```bash
 cd ota-dashboard && npm run dev                              # in one terminal

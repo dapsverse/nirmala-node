@@ -2,25 +2,28 @@
 
 import { useState } from "react";
 import type { DeviceEvent, NodeInfo, NodeLog } from "@/lib/api";
-import { fmtAbs, fmtAgo } from "@/lib/format";
+import { useFormat, useLang } from "@/lib/i18n";
+import { kindText, serverText } from "@/lib/serverText";
 
 export function ActivityPanel({ events, activity, nodes }: { events: DeviceEvent[]; activity: NodeLog[]; nodes: NodeInfo[] }) {
-  const name = (id: string) => { const n = nodes.find((x) => x.deviceId === id); return n ? n.label || (n.machineId ? `Mesin ${n.machineId}` : id) : id || "unidentified"; };
+  const { t, lang } = useLang();
+  const f = useFormat();
+  const name = (id: string) => { const n = nodes.find((x) => x.deviceId === id); return n ? n.label || (n.machineId ? `Mesin ${n.machineId}` : id) : id || t("unidentified", "tidak dikenal"); };
   const [kind, setKind] = useState<"all" | "manifest" | "firmware">("all");
   const rows = events.filter((e) => kind === "all" || e.kind === kind).slice(0, 60);
 
   return (
     <>
     <section className="card stack">
-      <h2>Node timeline</h2>
-      {activity.length === 0 ? <p className="muted">Nothing yet.</p> : (
+      <h2>{t("Node timeline", "Linimasa node")}</h2>
+      {activity.length === 0 ? <p className="muted">{t("Nothing yet.", "Belum ada.")}</p> : (
         <ul className="timeline named">
           {activity.slice(0, 80).map((l) => (
             <li key={l.id}>
-              <span className="muted small" title={fmtAbs(l.ts)}>{fmtAgo(l.ts)}</span>
+              <span className="muted small" title={f.abs(l.ts)}>{f.ago(l.ts)}</span>
               <strong>{l.name ?? name(l.device_id)}</strong>
-              <span className={`badge ${l.kind === "crash" || l.kind === "download-failed" ? "bad" : l.kind === "assigned" || l.kind === "firmware" || l.kind === "download" ? "ok" : ""}`}>{l.kind}</span>
-              <span>{l.detail}</span>
+              <span className={`badge ${l.kind === "crash" || l.kind === "download-failed" ? "bad" : l.kind === "assigned" || l.kind === "firmware" || l.kind === "download" ? "ok" : ""}`}>{kindText(l.kind, lang)}</span>
+              <span>{serverText(l.detail, lang)}</span>
             </li>
           ))}
         </ul>
@@ -28,34 +31,34 @@ export function ActivityPanel({ events, activity, nodes }: { events: DeviceEvent
     </section>
     <section className="card stack">
       <div className="row between wrap">
-        <h2>Requests</h2>
+        <h2>{t("Requests", "Permintaan")}</h2>
         <div className="seg" role="group" aria-label="Filter">
           {(["all", "manifest", "firmware"] as const).map((k) => (
             <button key={k} className={kind === k ? "on" : ""} onClick={() => setKind(k)}>
-              {k === "all" ? "All" : k === "manifest" ? "Checks" : "Downloads"}
+              {k === "all" ? t("All", "Semua") : k === "manifest" ? t("Checks", "Pengecekan") : t("Downloads", "Unduhan")}
             </button>
           ))}
         </div>
       </div>
       {rows.length === 0 ? (
-        <p className="muted">No requests yet.</p>
+        <p className="muted">{t("No requests yet.", "Belum ada permintaan.")}</p>
       ) : (
         <div className="scroll tall">
           <table>
             <thead>
-              <tr><th>When</th><th>Node</th><th>Event</th><th>Kiosk runs</th><th>Server offered</th><th>Result</th><th>Source IP</th></tr>
+              <tr><th>{t("When", "Waktu")}</th><th>Node</th><th>{t("Event", "Kejadian")}</th><th>{t("Kiosk runs", "Kios menjalankan")}</th><th>{t("Server offered", "Server menawarkan")}</th><th>{t("Result", "Hasil")}</th><th>{t("Source IP", "IP sumber")}</th></tr>
             </thead>
             <tbody>
               {rows.map((e) => (
                 <tr key={e.id}>
-                  <td title={fmtAbs(e.ts)}>{fmtAgo(e.ts)}</td>
+                  <td title={f.abs(e.ts)}>{f.ago(e.ts)}</td>
                   <td>{name(e.device_id)}</td>
-                  <td>{e.kind === "manifest" ? "Update check" : "Firmware download"}</td>
+                  <td>{e.kind === "manifest" ? t("Update check", "Cek pembaruan") : t("Firmware download", "Unduh firmware")}</td>
                   <td className="mono">{e.device_version === "unknown" ? "?" : `v${e.device_version}`}</td>
                   <td className="mono">{e.served_version === "none" ? "–" : `v${e.served_version}`}</td>
                   <td>
                     {e.kind === "firmware" ? (
-                      e.status !== 200 ? <span className="badge bad">HTTP {e.status}</span> : e.complete ? <span className="badge ok">Complete</span> : <span className="badge warn">Interrupted</span>
+                      e.status !== 200 ? <span className="badge bad">HTTP {e.status}</span> : e.complete ? <span className="badge ok">{t("Complete", "Lengkap")}</span> : <span className="badge warn">{t("Interrupted", "Terputus")}</span>
                     ) : (
                       <span className="badge">HTTP {e.status}</span>
                     )}

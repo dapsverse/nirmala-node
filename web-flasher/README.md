@@ -47,7 +47,8 @@ Connecting restarts the board, which also opens all relays. Flashing is blocked 
 ## Where it is published
 
 The page is served by the Vercel site (project `washable-node`, Root Directory `ota-dashboard`) at `/flasher`, from the files in `ota-dashboard/public/flasher/`.
-The header links to the landing page and the admin login, and the dashboard's Device tab links back here.
+The top bar is the one every page of the site has (Home, Flasher, Admin, and an ID / EN switch), and the dashboard's Device tab links back here.
+The page is in Bahasa Indonesia or English, whichever the visitor chose (the same choice as on the rest of the site, kept in the browser). The USB modules (`avr-flash.js`, `relay-tester.js`, `provision.js`) raise their messages in English, and their tests check those words; `ota-dashboard/public/flasher/messages.js` gives each of them an Indonesian version for the screen, and `test/messages.test.mjs` fails if a new message has none.
 
 Vercel has no PlatformIO, so the firmware the page writes is **built on your computer and committed**:
 

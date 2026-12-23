@@ -2,9 +2,11 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ApiError, api, type JobInfo } from "@/lib/api";
+import { useLang } from "@/lib/i18n";
 
 /** Live log of a server-side job (firmware build or preview build): polls the offset-based log endpoint until the job ends. */
 export function JobLog({ token, jobId, onDone, onUnauthorized }: { token: string; jobId: string | null; onDone?: (j: JobInfo) => void; onUnauthorized: () => void }) {
+  const { t } = useLang();
   const [log, setLog] = useState("");
   const [job, setJob] = useState<JobInfo | null>(null);
   const box = useRef<HTMLPreElement>(null);
@@ -51,15 +53,15 @@ export function JobLog({ token, jobId, onDone, onUnauthorized }: { token: string
     <div className="stack tight">
       <div className="row between wrap">
         <span className="row">
-          <strong>Build log</strong>
+          <strong>{t("Build log", "Log build")}</strong>
           {job && (
             <span className={`badge ${job.status === "ok" ? "ok" : job.status === "running" ? "warn" : "bad"}`}>
-              {job.status === "ok" ? "Succeeded" : job.status === "running" ? "Running…" : job.status === "canceled" ? "Canceled" : "Failed"}
+              {job.status === "ok" ? t("Succeeded", "Berhasil") : job.status === "running" ? t("Running…", "Berjalan…") : job.status === "canceled" ? t("Canceled", "Dibatalkan") : t("Failed", "Gagal")}
             </span>
           )}
         </span>
         {running && (
-          <button className="btn small danger" onClick={() => api(`/api/jobs/${jobId}/cancel`, token, { method: "POST" }).catch(() => {})}>Cancel</button>
+          <button className="btn small danger" onClick={() => api(`/api/jobs/${jobId}/cancel`, token, { method: "POST" }).catch(() => {})}>{t("Cancel", "Batalkan")}</button>
         )}
       </div>
       <pre
@@ -69,7 +71,7 @@ export function JobLog({ token, jobId, onDone, onUnauthorized }: { token: string
           const el = e.currentTarget;
           stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
         }}
-      >{log || "Starting…"}</pre>
+      >{log || t("Starting…", "Memulai…")}</pre>
       {job && job.status !== "running" && job.status !== "ok" && job.error && <p className="alert error">{job.error}</p>}
     </div>
   );

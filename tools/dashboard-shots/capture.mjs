@@ -33,6 +33,8 @@ const log = (m) => console.log(`[shots] ${m}`);
 async function open(name) {
   const s = SETUPS[name];
   const ctx = await browser.newContext({ viewport: s.viewport, deviceScaleFactor: s.dsf, isMobile: s.mobile, hasTouch: s.mobile, colorScheme: s.scheme });
+  // The site is Indonesian unless the visitor chose English (the choice is kept under this key). The screenshots, their specs and the selectors below are English.
+  await ctx.addInitScript(() => { try { localStorage.setItem("nirmala-lang", "en"); } catch { /* no storage */ } });
   const page = await ctx.newPage();
   page.on("dialog", (d) => d.accept());
   page.on("pageerror", (e) => problems.push(`${name} pageerror: ${e.message}`));
@@ -134,6 +136,7 @@ async function build() {
   for (const s of sessions.slice(1)) {
     await s.page.reload();
     await s.page.waitForSelector("nav.tabs");
+    await tab(s.page, "Code & build");   // the Device tab is remembered over a reload, its Advanced block is not
     await waitMonaco(s.page);
   }
   // let the compiler get going so the log has something to show
@@ -143,11 +146,17 @@ async function build() {
     await s.page.locator("pre.log").scrollIntoViewIfNeeded();
     await shot(s.page, path.join(OUT, s.name), dirs[s.name][0]);
   }
-  await lt.page.getByText("Succeeded").first().waitFor({ timeout: 15 * 60_000 });
+  // Wait for the end of the build, whichever it is: a failed build ends the run at once, with the end of its log, instead of after 15 minutes of waiting for "Succeeded".
+  const outcome = await (await lt.page.waitForFunction(() => {
+    const done = [...document.querySelectorAll(".badge")].map((e) => (e.textContent ?? "").trim()).find((x) => /^(Succeeded|Failed|Canceled)$/.test(x));
+    return done ?? false;
+  }, null, { timeout: 15 * 60_000, polling: 2000 })).jsonValue();
+  if (outcome !== "Succeeded") throw new Error(`the firmware build ${outcome}. End of its log:\n${(await lt.page.locator("pre.log").innerText()).split("\n").slice(-30).join("\n")}`);
   log("build finished");
   for (const s of sessions.slice(1)) {
     await s.page.reload();
     await s.page.waitForSelector("nav.tabs");
+    await tab(s.page, "Code & build");
     await waitMonaco(s.page);
     await s.page.getByText("Succeeded").first().waitFor({ timeout: 30000 });
   }

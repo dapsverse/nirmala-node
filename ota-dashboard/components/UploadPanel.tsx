@@ -3,7 +3,9 @@
 import { useRef, useState } from "react";
 import { ApiError, uploadRelease, type Release, type Status } from "@/lib/api";
 import { previewFirmware, type Preview } from "@/lib/firmware";
+import { errorText } from "@/lib/errors";
 import { fmtBytes } from "@/lib/format";
+import { useLang } from "@/lib/i18n";
 
 export function UploadPanel(props: {
   token: string;
@@ -13,13 +15,14 @@ export function UploadPanel(props: {
   onUnauthorized: () => void;
 }) {
   const { token, status, releases, onDone, onUnauthorized } = props;
+  const { t, lang } = useLang();
   const input = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [minVersion, setMinVersion] = useState("");
   const [notes, setNotes] = useState("");
   const [progress, setProgress] = useState<number | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);      // kept as it came, so it is shown in the current language
   const [okMsg, setOkMsg] = useState<string | null>(null);
   const [drag, setDrag] = useState(false);
 
@@ -50,19 +53,19 @@ export function UploadPanel(props: {
     setProgress(0);
     try {
       const r = await uploadRelease(token, file, { version: preview.version ?? "", min_version: minVersion.trim(), notes: notes.trim() }, setProgress);
-      setOkMsg(`v${r.version} uploaded. Pick the nodes that should get it on the Nodes tab.`);
+      setOkMsg(t(`v${r.version} uploaded. Pick the nodes that should get it on the Nodes tab.`, `v${r.version} berhasil diunggah. Pilih node yang harus menerimanya di tab Node.`));
       reset();
       onDone();
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) onUnauthorized();
-      setError(err instanceof Error ? err.message : "Upload failed");
+      setError(err ?? new Error());
       setProgress(null);
     }
   }
 
   return (
     <section className="card stack">
-      <h2>Upload firmware</h2>
+      <h2>{t("Upload firmware", "Unggah firmware")}</h2>
       <form className="stack" onSubmit={submit}>
         <div
           className={`drop ${drag ? "over" : ""}`}
@@ -78,12 +81,12 @@ export function UploadPanel(props: {
           {file ? (
             <>
               <strong>{file.name}</strong>
-              <span className="muted">{fmtBytes(file.size)} · click to choose another file</span>
+              <span className="muted">{fmtBytes(file.size)} · {t("click to choose another file", "klik untuk memilih berkas lain")}</span>
             </>
           ) : (
             <>
-              <strong>Drop firmware.bin here</strong>
-              <span className="muted">from <code>.pio/build/esp32-3248s035/firmware.bin</code> or <code>dist/</code> after <code>tools/release.py</code></span>
+              <strong>{t("Drop firmware.bin here", "Letakkan firmware.bin di sini")}</strong>
+              <span className="muted">{t("from", "dari")} <code>.pio/build/esp32-3248s035/firmware.bin</code> {t("or", "atau")} <code>dist/</code> {t("after", "setelah")} <code>tools/release.py</code></span>
             </>
           )}
         </div>
@@ -92,11 +95,11 @@ export function UploadPanel(props: {
           <div className="stack tight">
             <ul className="checks">
               {preview.checks.map((c) => (
-                <li key={c.label} className={c.ok ? "ok" : "bad"}>
-                  <span aria-hidden>{c.ok ? "✓" : "✕"}</span> {c.label}
+                <li key={c.en} className={c.ok ? "ok" : "bad"}>
+                  <span aria-hidden>{c.ok ? "✓" : "✕"}</span> {c[lang]}
                 </li>
               ))}
-              {duplicate && <li className="bad"><span aria-hidden>✕</span> v{preview.version} is already uploaded. Bump FW_VERSION and rebuild.</li>}
+              {duplicate && <li className="bad"><span aria-hidden>✕</span> {t(`v${preview.version} is already uploaded. Bump FW_VERSION and rebuild.`, `v${preview.version} sudah diunggah. Naikkan FW_VERSION lalu build ulang.`)}</li>}
             </ul>
             {preview.sha256 && <p className="muted small mono">SHA-256 {preview.sha256}</p>}
           </div>
@@ -104,16 +107,16 @@ export function UploadPanel(props: {
 
         <div className="grid two">
           <label className="field">
-            <span>Version</span>
-            <input value={preview?.version ? `v${preview.version}` : ""} placeholder="detected from the file" disabled />
+            <span>{t("Version", "Versi")}</span>
+            <input value={preview?.version ? `v${preview.version}` : ""} placeholder={t("detected from the file", "terdeteksi dari berkas")} disabled />
           </label>
           <label className="field">
-            <span>Minimum version <em>(optional)</em></span>
-            <input value={minVersion} onChange={(e) => setMinVersion(e.target.value)} placeholder="e.g. 1.1.0" pattern="\d+\.\d+\.\d+" title="x.y.z" />
+            <span>{t("Minimum version", "Versi minimum")} <em>({t("optional", "opsional")})</em></span>
+            <input value={minVersion} onChange={(e) => setMinVersion(e.target.value)} placeholder={t("e.g. 1.1.0", "mis. 1.1.0")} pattern="\d+\.\d+\.\d+" title="x.y.z" />
           </label>
         </div>
         <label className="field">
-          <span>Release notes <em>(optional, stays on this server)</em></span>
+          <span>{t("Release notes", "Catatan rilis")} <em>({t("optional, stays on this server", "opsional, tetap di server ini")})</em></span>
           <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} maxLength={500} />
         </label>
 
@@ -122,11 +125,11 @@ export function UploadPanel(props: {
             <div style={{ width: `${progress}%` }} />
           </div>
         )}
-        {error && <p className="alert error" role="alert">{error}</p>}
+        {error !== null && <p className="alert error" role="alert">{errorText(error, t, t("Upload failed", "Unggah gagal"))}</p>}
         {okMsg && <p className="alert ok" role="status">{okMsg}</p>}
         <div className="row">
-          <button className="btn primary" disabled={!canUpload}>{progress !== null ? `Uploading ${progress}%` : "Upload"}</button>
-          {file && progress === null && <button type="button" className="btn ghost" onClick={reset}>Clear</button>}
+          <button className="btn primary" disabled={!canUpload}>{progress !== null ? t(`Uploading ${progress}%`, `Mengunggah ${progress}%`) : t("Upload", "Unggah")}</button>
+          {file && progress === null && <button type="button" className="btn ghost" onClick={reset}>{t("Clear", "Hapus")}</button>}
         </div>
       </form>
     </section>

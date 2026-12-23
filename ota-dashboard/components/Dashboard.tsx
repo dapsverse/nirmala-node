@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { ApiError, api, downloadFile, isDemoToken, type DeviceEvent, type NodeInfo, type NodeLog, type Release, type Status } from "@/lib/api";
+import { errorText } from "@/lib/errors";
+import { useLang } from "@/lib/i18n";
 import { OverviewPanel } from "./OverviewPanel";
 import { NodesPanel } from "./NodesPanel";
 import { UploadPanel } from "./UploadPanel";
@@ -9,20 +11,21 @@ import { ReleasesPanel } from "./ReleasesPanel";
 import { ActivityPanel } from "./ActivityPanel";
 import { DevicePanel } from "./DevicePanel";
 import { BackendTesterPanel } from "./BackendTesterPanel";
-import { Mark } from "./site/NirmalaLogo";
 
 type Tab = "overview" | "nodes" | "releases" | "device" | "backend" | "activity";
-const TABS: { id: Tab; label: string }[] = [
-  { id: "overview", label: "Overview" },
-  { id: "nodes", label: "Nodes" },
-  { id: "releases", label: "Releases" },
-  { id: "device", label: "Device" },
-  { id: "backend", label: "Backend tester" },
-  { id: "activity", label: "Activity" },
-];
+const TAB_IDS: Tab[] = ["overview", "nodes", "releases", "device", "backend", "activity"];
 const TAB_KEY = "washable-ota-tab";
 
 export function Dashboard({ token, onLogout }: { token: string; onLogout: () => void }) {
+  const { t } = useLang();
+  const tabLabel: Record<Tab, string> = {
+    overview: t("Overview", "Ringkasan"),
+    nodes: t("Nodes", "Node"),
+    releases: t("Releases", "Rilis"),
+    device: t("Device", "Perangkat"),
+    backend: t("Backend tester", "Uji backend"),
+    activity: t("Activity", "Aktivitas"),
+  };
   const [tab, setTabState] = useState<Tab>("overview");
   const [status, setStatus] = useState<Status | null>(null);
   const [releases, setReleases] = useState<Release[]>([]);
@@ -30,19 +33,19 @@ export function Dashboard({ token, onLogout }: { token: string; onLogout: () => 
   const [events, setEvents] = useState<DeviceEvent[]>([]);
   const [activity, setActivity] = useState<NodeLog[]>([]);
   const [deploy, setDeploy] = useState<Release | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<unknown>(null);      // kept as it came, so it is shown in the current language
   const [testerSeen, setTesterSeen] = useState(false);   // the tester stays mounted after the first visit, so its secrets, loops and console survive tab changes
 
-  const setTab = useCallback((t: Tab) => {
-    setTabState(t);
-    if (t === "backend") setTesterSeen(true);
-    try { window.localStorage.setItem(TAB_KEY, t); } catch { /* ignore */ }
+  const setTab = useCallback((id: Tab) => {
+    setTabState(id);
+    if (id === "backend") setTesterSeen(true);
+    try { window.localStorage.setItem(TAB_KEY, id); } catch { /* ignore */ }
   }, []);
   useEffect(() => {
     try {
-      let t = window.localStorage.getItem(TAB_KEY) as string | null;
-      if (t === "code" || t === "preview" || t === "flash") t = "device";   // these three tabs became one
-      if (t && TABS.some((x) => x.id === t)) { setTabState(t as Tab); if (t === "backend") setTesterSeen(true); }
+      let id = window.localStorage.getItem(TAB_KEY) as string | null;
+      if (id === "code" || id === "preview" || id === "flash") id = "device";   // these three tabs became one
+      if (id && TAB_IDS.includes(id as Tab)) { setTabState(id as Tab); if (id === "backend") setTesterSeen(true); }
     } catch { /* ignore */ }
   }, []);
 
@@ -65,10 +68,10 @@ export function Dashboard({ token, onLogout }: { token: string; onLogout: () => 
       setNodes(n);
       setEvents(e);
       setActivity(a);
-      setError(null);
+      setLoadError(null);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) onLogout();
-      else setError(err instanceof Error ? err.message : "Failed to load");
+      else setLoadError(err ?? new Error());
     }
   }, [token, onLogout]);
 
@@ -84,43 +87,44 @@ export function Dashboard({ token, onLogout }: { token: string; onLogout: () => 
       await refresh();
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) onLogout();
-      else window.alert(err instanceof Error ? err.message : "Request failed");
+      else window.alert(errorText(err, t));
     }
   }
 
   const attention = status?.nodes.attention ?? 0;
   const demo = isDemoToken(token);
+  const error = loadError === null ? null : errorText(loadError, t, t("Could not load the data.", "Gagal memuat data."));
 
   return (
     <>
-      <header className="topbar">
-        <div className="brand">
-          <a className="brand-link" href="/" aria-label="Nirmala node, home"><Mark className="logo-mark" /><strong>Nirmala node</strong></a>
-          <span className="muted small">OTA dashboard{status ? ` · server v${status.serverVersion}` : ""}</span>
-        </div>
-        <div className="row">
-          <a className="btn ghost flasher-link" href="/flasher" target="_blank" rel="noopener">Flasher &amp; tester</a>
-          <button className="btn ghost" onClick={onLogout}>{demo ? "Exit demo" : "Sign out"}</button>
-        </div>
-      </header>
       {demo && (
         <p className="demo-banner" role="note">
-          <strong>Demo mode</strong> — sample data, nothing is sent to a server. Assign updates, explore the device view, try the kiosk preview and the code editor freely; a reload resets everything.
+          <strong>{t("Demo mode", "Mode demo")}</strong> — {t(
+            "sample data, nothing is sent to a server. A reload resets everything.",
+            "data contoh, tidak ada yang dikirim ke server. Memuat ulang mengembalikan semuanya.",
+          )}
         </p>
       )}
-      <nav className="tabs" aria-label="Sections">
-        {TABS.map((t) => (
-          <button key={t.id} className={tab === t.id ? "on" : ""} aria-current={tab === t.id ? "page" : undefined} onClick={() => setTab(t.id)}>
-            {t.label}
-            {t.id === "nodes" && status && status.nodes.total > 0 && <span className={`pill ${attention ? "warn" : ""}`}>{status.nodes.online}/{status.nodes.total}</span>}
+      <div className="dash-head">
+        <div>
+          <h1>{t("OTA dashboard", "Dashboard OTA")}</h1>
+          <p className="muted small">{status ? `Server v${status.serverVersion}` : "\u00a0"}</p>
+        </div>
+        <button className="btn" onClick={onLogout}>{demo ? t("Exit demo", "Keluar dari demo") : t("Sign out", "Keluar")}</button>
+      </div>
+      <nav className="tabs" aria-label={t("Sections", "Bagian")}>
+        {TAB_IDS.map((id) => (
+          <button key={id} className={tab === id ? "on" : ""} aria-current={tab === id ? "page" : undefined} onClick={() => setTab(id)}>
+            {tabLabel[id]}
+            {id === "nodes" && status && status.nodes.total > 0 && <span className={`pill ${attention ? "warn" : ""}`}>{status.nodes.online}/{status.nodes.total}</span>}
           </button>
         ))}
       </nav>
-      <main className={`page ${tab === "device" || tab === "backend" ? "wide" : ""}`}>
+      <main className="page" id="main">
         {error && tab !== "backend" && <p className="alert error" role="alert">{error}</p>}
         {testerSeen && <div hidden={tab !== "backend"}><BackendTesterPanel /></div>}
         {tab === "backend" ? null : tab === "device" ? <DevicePanel token={token} releases={releases} onReleased={refresh} onUnauthorized={onLogout} onOpenTab={setTab} /> : !status ? (
-          <p className="muted">Loading…</p>
+          <p className="muted">{t("Loading…", "Memuat…")}</p>
         ) : (
           <>
             {tab === "overview" && <OverviewPanel status={status} nodes={nodes} onOpenNodes={() => setTab("nodes")} />}
@@ -130,8 +134,8 @@ export function Dashboard({ token, onLogout }: { token: string; onLogout: () => 
                 <ReleasesPanel
                   releases={releases}
                   onDeploy={(r) => { setDeploy(r); setTab("nodes"); }}
-                  onDownload={(r) => downloadFile(token, `/api/releases/${r.id}/firmware.bin`, `firmware-${r.version}.bin`).catch((e) => window.alert(e instanceof Error ? e.message : "Download failed"))}
-                  onDelete={(r) => window.confirm(`Delete v${r.version}? The file is removed from the server.`) && act(`/api/releases/${r.id}`, { method: "DELETE" })}
+                  onDownload={(r) => downloadFile(token, `/api/releases/${r.id}/firmware.bin`, `firmware-${r.version}.bin`).catch((e) => window.alert(errorText(e, t, t("The download failed.", "Unduhan gagal."))))}
+                  onDelete={(r) => window.confirm(t(`Delete v${r.version}? The file is removed from the server.`, `Hapus v${r.version}? Berkasnya dihapus dari server.`)) && act(`/api/releases/${r.id}`, { method: "DELETE" })}
                 />
                 <UploadPanel token={token} status={status} releases={releases} onDone={refresh} onUnauthorized={onLogout} />
               </>

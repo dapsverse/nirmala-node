@@ -4,7 +4,7 @@ One Next.js 15 app, deployed to Vercel as is: the landing page of Nirmala node, 
 
 | Address | Page | Where it is |
 |---|---|---|
-| `/` and `/id` | Landing page, English and Bahasa Indonesia (the **EN / ID** switch remembers the choice and a first visit follows the browser's language) | `app/(site)`, `app/(site-id)`, `components/site/` |
+| `/` and `/en` | Landing page: Bahasa Indonesia at `/` (the default), English at `/en`. `/id`, the old address of the Indonesian page, redirects to `/` | `app/(site)`, `app/(site-en)`, `components/site/` |
 | `/flasher` | Firmware **flasher and relay tester** for the kiosk and the relay controller. No login. | `public/flasher/` (a static page), [how it works](../web-flasher/README.md) |
 | `/login` | Admin login. `/login?demo=1` opens the dashboard on sample data | `app/(admin)/login`, `components/LoginForm.tsx` |
 | `/dashboard` | The OTA dashboard (tabs below). Signed out, it goes to `/login` | `app/(admin)/dashboard`, `components/Dashboard.tsx` |
@@ -12,8 +12,14 @@ One Next.js 15 app, deployed to Vercel as is: the landing page of Nirmala node, 
 `/login` and `/dashboard` are marked `noindex`; the landing page and the flasher can be indexed.
 
 The landing page text is in `components/site/copy.ts`, English and Indonesian in one file: `COPY` is typed `Record<Lang, Copy>`, so the build fails if a sentence exists in only one language.
-The logo is drawn from the kiosk's own geometry: `python3 tools/brand/gen_svg.py` rewrites `components/site/brand-paths.ts` and `public/brand/nirmala-logo.svg`.
-Its pictures are in `public/site/`: the kiosk screens are copies of `docs/img/screens-en/` and `docs/img/screens/`; the two big screenshots are retaken with [`tools/dashboard-shots/site-shots.mjs`](../tools/dashboard-shots/README.md#landing-page-screenshots).
+The logo is drawn from the kiosk's own geometry: `python3 tools/brand/gen_svg.py` rewrites `components/site/brand-paths.ts` and `public/brand/nirmala-logo.svg` (one SVG whose colours follow the device's light or dark setting).
+Its pictures are in `public/site/`: the kiosk screens are copies of `docs/img/screens-en/` and `docs/img/screens/`; the screenshots of the flasher and the dashboard (one for each language and colour scheme) are retaken with [`tools/dashboard-shots/site-shots.mjs`](../tools/dashboard-shots/README.md#landing-page-screenshots).
+
+### One look, one top bar, two languages
+
+- **The look.** [`public/brand/nirmala.css`](public/brand/nirmala.css) is what every page shares: the colours (light and dark follow the device's setting), the two fonts, the top bar, buttons, fields, cards and notes. Each page adds only a small stylesheet of its own: `components/site/site.css` (landing), `app/globals.css` (login and dashboard), `public/flasher/flasher.css`. A new page links the shared file first and uses its colour variables (`var(--surface)`, `var(--accent)`, ...), so it follows both themes by itself.
+- **The top bar** is the same on every page: logo, Home, Flasher, Admin (the current page is marked), and the ID / EN switch. React pages use `components/site/SiteNav.tsx`; the flasher is a static page and has the same markup in `public/flasher/index.html`, driven by `public/flasher/site.js`. Change one, change the other.
+- **The language.** Bahasa Indonesia is the default. The choice is kept in the browser (`localStorage`, key `nirmala-lang`) and every page follows it. On the landing page the language is part of the address (`/` and `/en`) and the switch is a pair of links; elsewhere it is a pair of buttons. In React, `const { t } = useLang()` and write both texts together: `t("Sign out", "Keluar")` (`lib/i18n.tsx`); dates and "5 minutes ago" go through `useFormat()`. The flasher page marks both texts in the HTML (`<span lang="id">`, `<span lang="en">`) and translates the messages of its USB modules in `public/flasher/messages.js` (tested by `web-flasher/test/messages.test.mjs`). What the server writes (node health lines, log lines, error messages) is translated by the rules in `lib/serverText.ts`; a line with no rule is shown as the server wrote it, in English.
 
 The dashboard's tabs:
 

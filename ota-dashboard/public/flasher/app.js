@@ -1,7 +1,10 @@
 // Page logic: build info, the kiosk's settings (the installer itself is ESP Web Tools' button) and the relay driver card.
+// Text for the page is chosen with t(english, indonesian); the messages of the USB modules go through translateMessage (messages.js).
 import { parseHex, flashAvr, checkClock, FlashError } from './avr-flash.js';
 import { RelayTester } from './relay-tester.js';
 import { KioskSetup, collect } from './provision.js';
+import { t, getLang, locale, onLang } from './site.js';
+import { translateMessage } from './messages.js';
 
 const $ = (selector) => document.querySelector(selector);
 const button = $('#flash-driver');
@@ -15,9 +18,22 @@ let busy = false;                                  // flashing
 let connecting = false;                            // the tester is connecting or disconnecting
 let driverFw = '';
 
+const explain = (message) => (getLang() === 'id' ? translateMessage(message) : message);
+
+// The three status lines keep the last thing said as a function, so a change of language can say it again in the new language.
+const said = { progress: null, test: null, setup: null };
+const run = (text) => (typeof text === 'function' ? text() : text);
+
 function show(state, text, fraction) {
+  said.progress = { state, text, fraction };
+  paintProgress();
+}
+
+function paintProgress() {
+  if (!said.progress) return;
+  const { state, text, fraction } = said.progress;
   $('#progress').dataset.state = state;
-  $('#status').textContent = text;
+  $('#status').textContent = run(text);
   if (fraction === undefined) return;
   const percent = Math.round(fraction * 100);
   $('#water').style.transform = `translateY(${112 - fraction * 108}px)`;
@@ -31,7 +47,10 @@ function log(line) {
   box.scrollTop = box.scrollHeight;
 }
 
-const portProblem = (error) => (error instanceof FlashError ? error.message : `Could not use the port. Close other programs that use it and try again. (${error.message})`);
+const portProblem = (error) => (error instanceof FlashError
+  ? explain(error.message)
+  : t(`Could not use the port. Close other programs that use it and try again. (${error.message})`,
+    `Tidak bisa memakai port. Tutup program lain yang memakai port itu, lalu coba lagi. (${error.message})`));
 
 const chosen = (name) => Number($(`input[name=${name}]:checked`)?.value ?? 0);     // 0: not chosen yet
 
@@ -39,8 +58,8 @@ const chosen = (name) => Number($(`input[name=${name}]:checked`)?.value ?? 0);  
 function describeBoard() {
   const mhz = chosen('mhz');
   const volt = chosen('volt');
-  $('#adapter-volt').textContent = volt ? `set to ${volt} V` : "at your board's voltage";
-  $('#adapter-pin').textContent = { 3.3: '3V3', 5: '5V' }[volt] ?? '3V3 or 5V';
+  $('#adapter-volt').textContent = volt ? t(`set to ${volt} V`, `diatur ke ${volt} V`) : t("at your board's voltage", 'sesuai tegangan board Anda');
+  $('#adapter-pin').textContent = { 3.3: '3V3', 5: '5V' }[volt] ?? t('3V3 or 5V', '3V3 atau 5V');
   $('#note-fast').hidden = !(volt === 3.3 && mhz === 16);
   $('#note-5v').hidden = volt !== 5;
 }
@@ -52,12 +71,14 @@ function enable() {
   const ready = Boolean(mhz && chosen('volt'));
   setup.disabled = busy;
   button.disabled = busy || !supported || testing || !ready;
-  button.textContent = ready ? `Flash relay driver · ${mhz} MHz` : 'Flash relay driver';
-  const why = testing ? 'Disconnect the tester below to flash.' : supported && !ready ? "Choose your board's frequency and voltage first." : '';
+  const label = t('Flash relay driver', 'Pasang firmware pengendali relay');
+  button.textContent = ready ? `${label} · ${mhz} MHz` : label;
+  const why = testing ? t('Disconnect the tester below to flash.', 'Putuskan penguji di bawah untuk memasang firmware.')
+    : supported && !ready ? t("Choose your board's frequency and voltage first.", 'Pilih frekuensi dan tegangan board Anda lebih dulu.') : '';
   $('#flash-blocked').textContent = why;
   $('#flash-blocked').hidden = !why;
   connectButton.disabled = busy || connecting || !supported;
-  connectButton.textContent = tester.connected ? 'Disconnect tester' : 'Connect tester';
+  connectButton.textContent = tester.connected ? t('Disconnect tester', 'Putuskan penguji') : t('Connect tester', 'Hubungkan penguji');
 }
 
 async function flash() {
@@ -71,31 +92,34 @@ async function flash() {
   $('#log').textContent = '';
   let done = 0;
   try {
-    show('busy', 'Connecting to the bootloader…', 0);
+    show('busy', () => t('Connecting to the bootloader…', 'Menghubungkan ke bootloader…'), 0);
     const response = await fetch(`/flasher/promini/relay-${mhz}mhz.hex`, { cache: 'no-store' });
     if (!response.ok) throw new FlashError(`Could not load the firmware file (HTTP ${response.status}).`);
     const image = parseHex(await response.text());
     log(`Relay driver ${build.relay ?? ''}, ${mhz} MHz build.`);
     await flashAvr(port, image, {
-      log: (message) => { log(message); show('busy', message); },
+      log: (message) => { log(message); show('busy', () => explain(message)); },
       progress: (phase, at, total) => {
         done = (phase === 'write' ? 0 : 0.5) + (0.5 * at) / total;
-        show('busy', phase === 'write' ? 'Writing…' : 'Verifying…', done);
+        show('busy', phase === 'write' ? () => t('Writing…', 'Menulis…') : () => t('Verifying…', 'Memverifikasi…'), done);
       },
     });
-    show('busy', 'Written and verified. Waiting for the driver to start…', 1);
+    show('busy', () => t('Written and verified. Waiting for the driver to start…', 'Selesai ditulis dan diverifikasi. Menunggu pengendali menyala…'), 1);
     const check = await checkClock(port, mhz);
     if (!check.answer) {
-      show('warn', 'Written and verified, but the driver does not answer. Unplug the adapter, plug it in again and flash once more.', 1);
+      show('warn', () => t('Written and verified, but the driver does not answer. Unplug the adapter, plug it in again and flash once more.',
+        'Selesai ditulis dan diverifikasi, tetapi pengendali tidak menjawab. Cabut adaptor, pasang lagi, lalu pasang firmware sekali lagi.'), 1);
     } else if (check.mhz === mhz) {
-      show('done', `Done. The driver answers: firmware ${check.answer.fw}, ${check.answer.relays} relays.`, 1);
+      show('done', () => t(`Done. The driver answers: firmware ${check.answer.fw}, ${check.answer.relays} relays.`,
+        `Selesai. Pengendali menjawab: firmware ${check.answer.fw}, ${check.answer.relays} relay.`), 1);
     } else {
       $(`input[name=mhz][value="${check.mhz}"]`).checked = true;
       describeBoard();
-      show('warn', `This board runs at ${check.mhz} MHz, not ${mhz} MHz. The setting above is now ${check.mhz} MHz: press Flash again.`, 1);
+      show('warn', () => t(`This board runs at ${check.mhz} MHz, not ${mhz} MHz. The setting above is now ${check.mhz} MHz: press Flash again.`,
+        `Board ini berjalan di ${check.mhz} MHz, bukan ${mhz} MHz. Pilihan di atas sekarang ${check.mhz} MHz: tekan Pasang firmware lagi.`), 1);
     }
   } catch (error) {
-    show('error', portProblem(error), done);
+    show('error', () => portProblem(error), done);
   } finally {
     log($('#status').textContent);
     busy = false;
@@ -107,16 +131,23 @@ async function flash() {
 const tester = new RelayTester({
   onChange: paintTester,
   onLost: () => {
-    say('The adapter went away. The driver opens all relays by itself within 3 seconds.', 'error');
+    say(() => t('The adapter went away. The driver opens all relays by itself within 3 seconds.', 'Adaptor terlepas. Pengendali membuka semua relay sendiri dalam 3 detik.'), 'error');
     paintTester();
     enable();
   },
 });
 
 function say(text, state = '') {
+  said.test = { text, state };
+  paintSay();
+}
+
+function paintSay() {
+  if (!said.test) return;
   const status = $('#test-status');
+  const text = run(said.test.text);
   if (status.textContent !== text) status.textContent = text;   // a screen reader reads changes only
-  status.dataset.state = state;
+  status.dataset.state = said.test.state;
 }
 
 function paintTester() {
@@ -129,9 +160,15 @@ function paintTester() {
   }
   offButton.disabled = !live;
   if (!tester.connected || connecting) return;
-  if (!tester.answering) say('The driver stopped answering. Check the wiring.', 'error');
-  else if (tester.refused) say(`The driver refused: ${tester.refused}.`, 'error');
-  else say(`Connected, firmware ${driverFw}. Press a relay to switch it; it opens by itself after ${tester.ttl} s.`, 'done');
+  if (!tester.answering) say(() => t('The driver stopped answering. Check the wiring.', 'Pengendali berhenti menjawab. Periksa kabelnya.'), 'error');
+  else if (tester.refused) {
+    const why = tester.refused;
+    say(() => t(`The driver refused: ${why}.`, `Pengendali menolak: ${why}.`), 'error');
+  } else {
+    const ttl = tester.ttl;
+    say(() => t(`Connected, firmware ${driverFw}. Press a relay to switch it; it opens by itself after ${ttl} s.`,
+      `Terhubung, firmware ${driverFw}. Tekan relay untuk menyalakannya; relay terbuka sendiri setelah ${ttl} dtk.`), 'done');
+  }
 }
 
 async function toggleTester() {
@@ -145,9 +182,9 @@ async function toggleTester() {
   try {
     if (tester.connected) {
       await tester.disconnect();
-      say('Disconnected. All relays are open.');
+      say(() => t('Disconnected. All relays are open.', 'Terputus. Semua relay terbuka.'));
     } else {
-      say('Connecting… the board restarts, this takes a few seconds.');
+      say(() => t('Connecting… the board restarts, this takes a few seconds.', 'Menghubungkan… board dimulai ulang, butuh beberapa detik.'));
       const hello = await tester.connect(port);
       driverFw = hello.fw;
       if (hello.relays !== relayButtons.length) {
@@ -156,7 +193,7 @@ async function toggleTester() {
       }
     }
   } catch (error) {
-    say(portProblem(error), 'error');
+    say(() => portProblem(error), 'error');
   } finally {
     connecting = false;
     enable();
@@ -177,9 +214,15 @@ const installButton = $('esp-web-install-button button');
 let sending = false;
 
 function status(text, state = '') {
+  said.setup = { text, state };
+  paintStatus();
+}
+
+function paintStatus() {
+  if (!said.setup) return;
   const line = $('#setup-status');
-  line.textContent = text;
-  line.dataset.state = state;
+  line.textContent = run(said.setup.text);
+  line.dataset.state = said.setup.state;
 }
 
 // What the form asks to send; problems are written under their fields, and nothing is installed or sent while there is one.
@@ -196,7 +239,7 @@ function readForm() {
     field.setAttribute('aria-invalid', 'true');
     const problem = document.createElement('span');
     problem.className = 'problem';
-    problem.textContent = errors[field.name];
+    problem.textContent = explain(errors[field.name]);
     field.parentElement.append(problem);
   }
   const ok = Object.keys(errors).length === 0;
@@ -212,22 +255,24 @@ async function sendSettings(port) {
   readForm();
   for (const field of form.elements) field.disabled = true;
   let result = null;
-  let problem = '';
+  let failure = null;
   try {
-    result = await new KioskSetup().send(port, settings, { pin, onStep: (text) => status(text) });
+    result = await new KioskSetup().send(port, settings, { pin, onStep: (text) => status(() => explain(text)) });
   } catch (error) {
-    problem = portProblem(error);
+    failure = error;
   } finally {
     for (const field of form.elements) field.disabled = false;
     sending = false;
     readForm();
   }
-  if (problem) return status(problem, 'error');
+  if (failure) return status(() => portProblem(failure), 'error');
   const wifiSent = settings.some(([key]) => key === 'ssid');
   if (wifiSent && result.wifi !== 'ok') {
-    status('Settings saved, but the kiosk has not joined the Wi-Fi yet. Check the network name and password, and that it is a 2.4 GHz network.', 'warn');
+    status(() => t('Settings saved, but the kiosk has not joined the Wi-Fi yet. Check the network name and password, and that it is a 2.4 GHz network.',
+      'Pengaturan tersimpan, tetapi kios belum tersambung ke Wi-Fi. Periksa nama jaringan dan kata sandinya, dan pastikan jaringannya 2,4 GHz.'), 'warn');
   } else {
-    status(`Settings saved on the kiosk${wifiSent ? ', and it is connected to the Wi-Fi' : ''}. Plug the IO3 wire back in.`, 'done');
+    status(() => t(`Settings saved on the kiosk${wifiSent ? ', and it is connected to the Wi-Fi' : ''}. Plug the IO3 wire back in.`,
+      `Pengaturan tersimpan di kios${wifiSent ? ', dan kios tersambung ke Wi-Fi' : ''}. Pasang kembali kabel IO3.`), 'done');
   }
 }
 
@@ -244,7 +289,8 @@ new MutationObserver((changes) => {
       const { settings, ok } = readForm();
       if (!ok || !settings.length) return;
       if (installed) sendSettings(dialog.port);
-      else status('The settings were not sent, because no install finished. To send them to a kiosk that already has this firmware, press “Send settings only”.', 'warn');
+      else status(() => t('The settings were not sent, because no install finished. To send them to a kiosk that already has this firmware, press “Send settings only”.',
+        'Pengaturan tidak dikirim, karena tidak ada pemasangan yang selesai. Untuk mengirimnya ke kios yang sudah memakai firmware ini, tekan “Kirim pengaturan saja”.'), 'warn');
     }, { once: true });
   }
 }).observe(document.body, { childList: true });
@@ -264,22 +310,49 @@ button.addEventListener('click', flash);
 setup.addEventListener('change', () => { describeBoard(); enable(); });
 window.addEventListener('beforeunload', (event) => { if (busy || sending) event.preventDefault(); });
 
+// ---- the build, and the first paint ----------------------------------------------------------------------------------
+function paintBuild() {
+  if (!build.built) return;
+  const date = new Date(build.built).toLocaleDateString(locale(), { day: 'numeric', month: 'short', year: 'numeric' });
+  $('#build').textContent = `build ${build.sources.slice(0, 7)} · ${date}`;    // the checksum of the firmware sources it was built from
+}
+
+let installerMissing = false;
+function paintHint() {
+  if (installerMissing) $('#kiosk-hint').textContent = t('The installer did not load. Reload the page.', 'Pemasang tidak termuat. Muat ulang halaman.');
+}
+
 if (!supported) {
   $('#unsupported').hidden = false;
-  show('idle', 'This browser cannot flash. Use Chrome or Edge on a computer.');
-  say('This browser cannot reach the adapter.');
+  show('idle', () => t('This browser cannot flash. Use Chrome or Edge on a computer.', 'Browser ini tidak bisa memasang firmware. Pakai Chrome atau Edge di komputer.'));
+  say(() => t('This browser cannot reach the adapter.', 'Browser ini tidak bisa menjangkau adaptor.'));
+} else {
+  show('idle', () => t('Ready. Connect the adapter, then press Flash.', 'Siap. Sambungkan adaptor, lalu tekan Pasang firmware.'));
+  say(() => t('Not connected.', 'Belum terhubung.'));
 }
 describeBoard();                                   // a reload can keep the choices
 enable();
 readForm();
+
+// The language was switched (top bar): say everything again in the new one.
+onLang(() => {
+  describeBoard();
+  enable();
+  readForm();
+  paintProgress();
+  paintSay();
+  paintStatus();
+  paintBuild();
+  paintHint();
+  for (const el of document.querySelectorAll('[data-version]')) if (build[el.dataset.version]) el.textContent = `firmware ${build[el.dataset.version]}`;
+});
 
 fetch('/flasher/build.json', { cache: 'no-store' })
   .then((response) => response.json())
   .then((info) => {
     build = info;
     document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `firmware ${info[el.dataset.version]}`; });
-    const date = new Date(info.built).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
-    $('#build').textContent = `build ${info.sources.slice(0, 7)} · ${date}`;    // the checksum of the firmware sources it was built from
+    paintBuild();
     $('#build').hidden = false;
     if (info.repo) {
       $('#repo').href = `https://github.com/${info.repo}`;
@@ -290,5 +363,8 @@ fetch('/flasher/build.json', { cache: 'no-store' })
 
 // A blocked or missing installer script would leave a button that does nothing: say so instead.
 setTimeout(() => {
-  if (!customElements.get('esp-web-install-button')) $('#kiosk-hint').textContent = 'The installer did not load. Reload the page.';
+  if (!customElements.get('esp-web-install-button')) {
+    installerMissing = true;
+    paintHint();
+  }
 }, 8000);

@@ -10,6 +10,10 @@ const nextConfig = {
   distDir: process.env.NEXT_DIST_DIR || ".next",
   reactStrictMode: true,
   poweredByHeader: false,
+  async redirects() {
+    // Indonesian is the default language now and lives at / (English is /en). The old Indonesian address /id goes there.
+    return [{ source: "/id", destination: "/", permanent: true }];
+  },
   async rewrites() {
     return [
       // The flasher is a static page (public/flasher/index.html). Its links are absolute (/flasher/...), so it works at /flasher and /flasher/.

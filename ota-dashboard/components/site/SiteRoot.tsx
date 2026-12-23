@@ -1,12 +1,21 @@
 import type { ReactNode } from "react";
-import type { Lang } from "./copy";
+import { LangProvider } from "@/lib/i18n";
+import type { Lang } from "@/lib/lang";
+import { HeadLinks } from "./HeadLinks";
+import { SiteNav } from "./SiteNav";
 import "./site.css";
 
-/** <html> and <body> of the public pages. One root layout per language, so the page is served with the right lang attribute. */
+/** <html> and <body> of the landing pages. One root layout per language, so each page is served with the right lang attribute. */
 export function SiteRoot({ lang, children }: { lang: Lang; children: ReactNode }) {
   return (
-    <html lang={lang} className="site-html">
-      <body className="site">{children}</body>
+    <html lang={lang}>
+      <head><HeadLinks /></head>
+      <body>
+        <LangProvider fixed={lang}>
+          <SiteNav />
+          {children}
+        </LangProvider>
+      </body>
     </html>
   );
 }

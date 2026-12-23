@@ -1,12 +1,25 @@
-import { COPY, type Lang } from "./copy";
-import { LangRedirect } from "./LangRedirect";
+import { COPY } from "./copy";
+import { LangMemory } from "./LangMemory";
 import { Mark } from "./NirmalaLogo";
-import { SiteHeader } from "./SiteHeader";
+import type { Lang } from "@/lib/lang";
 
-const CARD_CLASS = ["kiosk", "driver", "cloud"] as const;
+const PART = ["kiosk", "driver", "cloud"] as const;
 const REPO = "https://github.com/dviviantoro/nirmala-node";
 
-/** The landing page. The words are in copy.ts; this file is the layout. Server-rendered, with three small client pieces (see the header). */
+/** Pictures of a page of this site: one for each colour scheme and each language (made by tools/dashboard-shots/site-shots.mjs). */
+function Shot({ name, lang, alt, width, height }: { name: string; lang: Lang; alt: string; width: number; height: number }) {
+  return (
+    <figure className="shot">
+      <div className="chrome" aria-hidden="true"><i /><i /><i /></div>
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcSet={`/site/shot-${name}-${lang}-dark.webp`} />
+        <img src={`/site/shot-${name}-${lang}-light.webp`} width={width} height={height} alt={alt} loading="lazy" decoding="async" />
+      </picture>
+    </figure>
+  );
+}
+
+/** The landing page. The words are in copy.ts; this file is the layout. The top bar comes from SiteRoot. */
 export function Landing({ lang }: { lang: Lang }) {
   const t = COPY[lang];
   const shots = `/site/kiosk-${lang}`;
@@ -16,39 +29,37 @@ export function Landing({ lang }: { lang: Lang }) {
 
   return (
     <>
-      {lang === "en" && <LangRedirect />}
-      <a className="skip" href="#main">{t.nav.skip}</a>
-      <div className="bubbles" aria-hidden="true"><i /><i /><i /><i /><i /><i /><i /></div>
-      <SiteHeader lang={lang} nav={t.nav} />
-
+      <LangMemory lang={lang} />
       <main id="main">
-        <section className="wrap hero">
-          <div className="hero-text">
-            <p className="eyebrow">{t.hero.eyebrow}</p>
-            <h1 className="title">{t.hero.title}<em>{t.hero.accent}</em></h1>
-            <p className="lead">{t.hero.lead}</p>
-            <div className="cta">
-              <a className="btn main" href="/flasher">{t.hero.flash}</a>
-              <a className="btn line" href="/login">{t.hero.login}</a>
-              <a className="btn line" href="/login?demo=1">{t.hero.demo}</a>
+        <div className="hero-bg">
+          <section className="shell hero">
+            <div>
+              <p className="eyebrow">{t.hero.eyebrow}</p>
+              <h1 className="title">{t.hero.title}<em>{t.hero.accent}</em></h1>
+              <p className="lead">{t.hero.lead}</p>
+              <div className="cta">
+                <a className="btn primary lg" href="/flasher">{t.hero.flash}</a>
+                <a className="btn lg" href="/login">{t.hero.login}</a>
+                <a className="more" href="/login?demo=1">{t.hero.demo}<span aria-hidden="true"> →</span></a>
+              </div>
+              <p className="note">{t.hero.note}</p>
             </div>
-            <p className="note">{t.hero.note}</p>
-          </div>
-          <div className="phones">
-            <div className="phone l">{screen("service", "")}</div>
-            <div className="phone c">{screen("idle", t.hero.alt, true)}</div>
-            <div className="phone r">{screen("pay", "")}</div>
-          </div>
-        </section>
+            <div className="phones">
+              <div className="phone l">{screen("service", "")}</div>
+              <div className="phone c">{screen("idle", t.hero.alt, true)}</div>
+              <div className="phone r">{screen("pay", "")}</div>
+            </div>
+          </section>
+        </div>
 
-        <section className="wrap block" aria-labelledby="parts-title">
+        <section className="shell block" aria-labelledby="parts-title">
           <div className="head">
-            <h2 className="sec" id="parts-title">{t.parts.title}</h2>
+            <h2 id="parts-title">{t.parts.title}</h2>
             <p>{t.parts.lead}</p>
           </div>
-          <div className="cards">
+          <div className="parts">
             {t.parts.cards.map((card, i) => (
-              <article className={`card ${CARD_CLASS[i]}`} key={card.name}>
+              <article className={`card part ${PART[i]}`} key={card.name}>
                 <p className="tag">{card.tag}</p>
                 <h3>{card.name}</h3>
                 <p>{card.text}</p>
@@ -58,9 +69,9 @@ export function Landing({ lang }: { lang: Lang }) {
           </div>
         </section>
 
-        <section className="wrap block" aria-labelledby="flow-title">
+        <section className="shell block" aria-labelledby="flow-title">
           <div className="head">
-            <h2 className="sec" id="flow-title">{t.flow.title}</h2>
+            <h2 id="flow-title">{t.flow.title}</h2>
             <p>{t.flow.lead}</p>
           </div>
           <ol className="steps">
@@ -74,48 +85,38 @@ export function Landing({ lang }: { lang: Lang }) {
           </ol>
         </section>
 
-        <section className="wrap block" aria-labelledby="install-title">
-          <div className="panel">
-            <div>
-              <p className="eyebrow">{t.install.eyebrow}</p>
-              <h2 className="sec" id="install-title">{t.install.title}</h2>
-              <p className="lead">{t.install.lead}</p>
-              <ul className="ticks">{t.install.points.map((point) => <li key={point}>{point}</li>)}</ul>
-              <div className="cta"><a className="btn main" href="/flasher">{t.install.cta}</a></div>
-              <p className="note">{t.install.hint}</p>
-            </div>
-            <figure className="shot">
-              <div className="chrome" aria-hidden="true"><i /><i /><i /></div>
-              <img src="/site/shot-flasher.webp" width={1280} height={900} alt={t.install.alt} loading="lazy" decoding="async" />
-            </figure>
+        <section className="shell block feature" aria-labelledby="install-title">
+          <div>
+            <p className="eyebrow">{t.install.eyebrow}</p>
+            <h2 id="install-title">{t.install.title}</h2>
+            <p className="lead">{t.install.lead}</p>
+            <ul className="ticks">{t.install.points.map((point) => <li key={point}>{point}</li>)}</ul>
+            <div className="cta"><a className="btn primary" href="/flasher">{t.install.cta}</a></div>
+            <p className="note">{t.install.hint}</p>
           </div>
+          <Shot name="flasher" lang={lang} alt={t.install.alt} width={1280} height={900} />
         </section>
 
-        <section className="wrap block" aria-labelledby="admin-title">
-          <div className="panel flip">
-            <div>
-              <p className="eyebrow">{t.admin.eyebrow}</p>
-              <h2 className="sec" id="admin-title">{t.admin.title}</h2>
-              <p className="lead">{t.admin.lead}</p>
-              <ul className="ticks">{t.admin.points.map((point) => <li key={point}>{point}</li>)}</ul>
-              <div className="cta">
-                <a className="btn main" href="/login">{t.admin.login}</a>
-                <a className="btn line" href="/login?demo=1">{t.admin.demo}</a>
-              </div>
+        <section className="shell block feature flip" aria-labelledby="admin-title">
+          <div>
+            <p className="eyebrow">{t.admin.eyebrow}</p>
+            <h2 id="admin-title">{t.admin.title}</h2>
+            <p className="lead">{t.admin.lead}</p>
+            <ul className="ticks">{t.admin.points.map((point) => <li key={point}>{point}</li>)}</ul>
+            <div className="cta">
+              <a className="btn primary" href="/login">{t.admin.login}</a>
+              <a className="btn" href="/login?demo=1">{t.admin.demo}</a>
             </div>
-            <figure className="shot">
-              <div className="chrome" aria-hidden="true"><i /><i /><i /></div>
-              <img src="/site/shot-dashboard.webp" width={1280} height={800} alt={t.admin.alt} loading="lazy" decoding="async" />
-            </figure>
           </div>
+          <Shot name="dashboard" lang={lang} alt={t.admin.alt} width={1280} height={800} />
         </section>
       </main>
 
-      <footer className="wrap foot">
+      <footer className="shell foot">
         <p className="brandline"><Mark className="mark" />{t.footer.line}</p>
         <nav>
-          <a href="/flasher">{t.nav.flasher}</a>
-          <a href="/login">{t.nav.login}</a>
+          <a href="/flasher">{t.footer.flasher}</a>
+          <a href="/login">{t.footer.admin}</a>
           <a href={REPO} rel="noopener">{t.footer.source}</a>
         </nav>
       </footer>
