@@ -7,6 +7,9 @@
  * Every customer is a guest, there is nothing to sign in to. Paying needs the payment backend, see payReady(): until the kiosk has a Machine
  * API client, no package can be bought and no cycle can be started from the screen.
  *
+ * The same file builds a presentation firmware (variant.h, compile flag KIOSK_DEMO=1): its parts are between #if KIOSK_DEMO and #endif, and
+ * the production build compiles none of them. See esp32-kiosk/README.md.
+ *
  * Look: the Nirmala design (nirmala_ui.h): an animated first page and an aqua "flood" between pages.
  * Performance notes: screens are built on entry and deleted on exit (only the visible screen
  * animates), the page transition only redraws the part of the screen that changes, and all motion
@@ -24,8 +27,14 @@
 #include <esp_task_wdt.h>
 #include <esp_system.h>
 #include <esp_heap_caps.h>
+#include "variant.h"
 #include "version.h"
 #include "ota.h"
+#if KIOSK_DEMO
+#define FW_LABEL FW_VERSION " demo"      // what the kiosk's screen shows; the update check and the heartbeat use FW_VERSION
+#else
+#define FW_LABEL FW_VERSION
+#endif
 #include "relay_link.h"
 #include "provision.h"
 #include "brand.h"
@@ -78,6 +87,13 @@ LV_FONT_DECLARE(f_nunito_20)
 #define BL_PIN              27
 #define BL_CH               0
 
+#if KIOSK_DEMO
+// Demo QRIS payload, drawn as a crisp vector QR. It is deliberately FAKE (valid QRIS framing and CRC, merchant "WASHABLE DEMO - FAKE QR",
+// all-zero account number): no payment app can pay it. Put the machine owner's real static QRIS here before production use.
+static const char QRIS_PAYLOAD[] =
+  "00020101021126440014ID.CO.QRIS.WWW0215ID00000000000000303UMI5204721153033605802ID5923WASHABLE DEMO - FAKE QR6007JAKARTA61051011063047860";
+#define QR_SIZE             183      // 61 modules x 3 px
+#else
 // The QRIS of the order that is being paid, drawn as a crisp vector QR. It is empty until the payment backend has created the order
 // (POST /machine/v1/payments, field qr_string; an EMV QR payload is at most 512 characters). Nothing is built in on purpose: a fixed code
 // would send a customer's money to the wrong account, or nowhere. payReady() is whether the kiosk can take payments at all; the Machine API
@@ -87,6 +103,7 @@ static char payQr[PAY_QR_MAX + 1] = "";
 static bool payOnline = false;
 static bool payReady() { return payOnline; }
 #define QR_SIZE             183      // the QR is drawn in a square of this size: a payload of up to 512 characters has at most 89 modules, so 2 px or more each
+#endif
 
 // ============================== PALETTE ==============================
 #define C_NAVY    lv_color_hex(0x0A2E3E)                                                  // Nirmala "navy": page background
@@ -131,10 +148,14 @@ static const char *rpText(char *buf, size_t n, uint32_t amount) {            // 
 }
 static const char *minText(char *buf, size_t n, unsigned minutes) { snprintf(buf, n, tr("%u menit"), minutes); return buf; }
 
+#if KIOSK_DEMO
+enum Scr { SC_IDLE, SC_SERVICE, SC_CYCLE, SC_PAY, SC_SUCCESS, SC_RUN, SC_DONE, SC_PIN, SC_SETTINGS, SC_WIFI, SC_EDIT, SC_OTA, SC_MASK, SC_PHONE, SC_CHECK, SC_OTP, SC_MHOME, SC_RTEST, SC_INFO, SC_WEB, SC_HEALTH, SC_ABOUT, SC_COUNT };
+#else
 enum Scr { SC_IDLE, SC_SERVICE, SC_CYCLE, SC_PAY, SC_SUCCESS, SC_RUN, SC_DONE, SC_PIN, SC_SETTINGS, SC_WIFI, SC_EDIT, SC_OTA, SC_RTEST, SC_INFO, SC_WEB, SC_HEALTH, SC_ABOUT, SC_COUNT };
 // The number of a screen in the heartbeat to the fleet server (SCREENS in ota-server/src/nodes.ts). It keeps the numbers that firmware before
 // 1.5.0 sent, when five pages that are gone now sat between the update page and the relay test, so the server reads kiosks of every version.
 static uint8_t screenWireId(Scr s) { return s >= SC_RTEST ? (uint8_t)(s + 5) : (uint8_t)s; }
+#endif
 
 static int svc = 0;          // 0 = wash, 1 = dry
 static int pick = 1;         // selected option
@@ -160,6 +181,9 @@ struct Cfg {
   uint8_t bright;     // 20..100 %
   uint8_t lang;       // 0 = Indonesian, 1 = English
   uint8_t theme;      // 0 = dark, 1 = light
+#if KIOSK_DEMO
+  bool demo;          // true = 1 second per "minute"
+#endif
 };
 static Cfg cfg;
 static Preferences prefs;
@@ -191,7 +215,12 @@ static void applyBright() {
   if (cfg.bright > 100) cfg.bright = 100;
   blMax = 51 + ((int)cfg.bright - 20) * (255 - 51) / 80;
 }
+#if KIOSK_DEMO
+// An update would turn the presentation kiosk into a production one, and its heartbeat would appear in the fleet: it never checks.
+static const char *otaUrlEff() { return ""; }
+#else
 static const char *otaUrlEff() { return cfg.otaUrl[0] ? cfg.otaUrl : OTA_DEFAULT_URL; }
+#endif
 
 static uint32_t crc32buf(const uint8_t *d, size_t n) {
   uint32_t c = 0xFFFFFFFFu;
@@ -214,6 +243,9 @@ static void backupWrite() {
     s += e.key; s += '='; s += v; s += '\n';
   }
   s += "bright=" + String(cfg.bright) + "\n";
+#if KIOSK_DEMO
+  s += "demo=" + String(cfg.demo ? 1 : 0) + "\n";
+#endif
   s += "lang=" + String((int)cfg.lang) + "\n";
   s += "theme=" + String((int)cfg.theme) + "\n";
   char crc[24];
@@ -247,6 +279,9 @@ static bool backupRestore() {
     String k = line.substring(0, eq), v = line.substring(eq + 1);
     for (const CfgStr &c : CFG_STR) if (k == c.key) strlcpy(c.p, v.c_str(), c.cap);
     if (k == "bright") cfg.bright = (uint8_t)v.toInt();
+#if KIOSK_DEMO
+    if (k == "demo") cfg.demo = v.toInt() != 0;
+#endif
     if (k == "lang") cfg.lang = v.toInt() == 1 ? 1 : 0;
     if (k == "theme") cfg.theme = v.toInt() == 1 ? 1 : 0;
   }
@@ -257,6 +292,9 @@ static void saveCfg() {
   prefs.begin("washable", false);
   for (const CfgStr &c : CFG_STR) prefs.putString(c.key, c.p);
   prefs.putUChar("bright", cfg.bright);
+#if KIOSK_DEMO
+  prefs.putBool("demo", cfg.demo);
+#endif
   prefs.putUChar("lang", cfg.lang);
   prefs.putUChar("theme", cfg.theme);
   prefs.putUChar("cfgv", 1);
@@ -266,6 +304,9 @@ static void saveCfg() {
 static void loadCfg() {
   for (const CfgStr &c : CFG_STR) strlcpy(c.p, c.def, c.cap);
   cfg.bright = 100;
+#if KIOSK_DEMO
+  cfg.demo = true;
+#endif
   cfg.lang = 0;
   cfg.theme = 0;
   bool have = false, restored = false;
@@ -274,6 +315,9 @@ static void loadCfg() {
     if (have) {
       for (const CfgStr &c : CFG_STR) strlcpy(c.p, prefs.getString(c.key, c.def).c_str(), c.cap);
       cfg.bright = prefs.getUChar("bright", 100);
+#if KIOSK_DEMO
+      cfg.demo = prefs.getBool("demo", true);
+#endif
       cfg.lang = prefs.getUChar("lang", 0) == 1 ? 1 : 0;
       cfg.theme = prefs.getUChar("theme", 0) == 1 ? 1 : 0;
     }
@@ -293,11 +337,18 @@ static void loadCfg() {
 static bool cfgFlushVerify() {
   saveCfg();
   if (!prefs.begin("washable", true)) return false;
+#if KIOSK_DEMO
+  bool ok = prefs.getUChar("bright", 0) == cfg.bright && prefs.getBool("demo", !cfg.demo) == cfg.demo;
+#else
   bool ok = prefs.getUChar("bright", 0) == cfg.bright;
+#endif
   for (const CfgStr &c : CFG_STR) if (strcmp(prefs.getString(c.key, "\x01").c_str(), c.p) != 0) ok = false;
   prefs.end();
   return ok;
 }
+#if KIOSK_DEMO
+static uint32_t secPerMin() { return cfg.demo ? 1 : 60; }
+#endif
 static uint32_t wifiAttemptMs = 0;
 static void wifiConnect() {
   if (!cfg.ssid[0]) return;
@@ -310,10 +361,18 @@ static void wifiConnect() {
 // ============================== RGB STATUS LED ==============================
 // Colour code (priority top to bottom):
 //   blue pulse ........ firmware update downloading
+#if KIOSK_DEMO
+//   red x3 / x2 flash . error (payment timeout, wrong PIN / member code, update failed)
+#else
 //   red x3 / x2 flash . error (payment timeout, wrong PIN, update failed)
+#endif
 //   green x3 / x5 ..... payment received / cycle finished
 //   yellow solid ...... wash / dry running, Wi-Fi OK      yellow<->red alternate: running but Wi-Fi lost
+#if KIOSK_DEMO
+//   yellow slow blink . waiting for payment               yellow fast blink: checking member / entering code
+#else
 //   yellow slow blink . waiting for payment
+#endif
 //   purple solid ...... admin pages (PIN, settings, Wi-Fi, editor)
 //   blue blink ........ Wi-Fi connecting (first 20 s)
 //   green solid ....... Wi-Fi connected and ready         red solid: Wi-Fi lost and nothing running
@@ -352,6 +411,11 @@ static LedPat ledDecide(uint32_t now) {
     case SC_PAY:
     case SC_SUCCESS:
       return wifi ? LedPat{ LK_BLINK, LC_YELLOW, LC_OFF, 1200, "payment" } : LedPat{ LK_ALT, LC_YELLOW, LC_RED, 1200, "payment-offline" };
+#if KIOSK_DEMO
+    case SC_CHECK:
+    case SC_OTP:
+      return { LK_BLINK, LC_YELLOW, LC_OFF, 500, "member-check" };
+#endif
     case SC_PIN:
     case SC_SETTINGS:
     case SC_WIFI:
@@ -446,8 +510,14 @@ static uint8_t jobMask(int k, uint32_t now) {
   return m;
 }
 
+#if KIOSK_DEMO
+// The controller drives the relays when it answers; in demo mode without a controller the cycle just runs on the timer.
+static bool relayControl() { return rl.helloOk || !cfg.demo; }
+static bool controllerReady() { return cfg.demo || (rl.up && rl.helloOk); }
+#else
 // The relay controller drives the machines: without its answer nothing may be sold (controllerReady) and a running cycle's clock waits (jobsTick).
 static bool controllerReady() { return rl.up && rl.helloOk; }
+#endif
 
 // A running cycle survives a power cut: remaining time is stored (NVS, once a minute) and resumed at boot.
 static void jobSave(int k, uint32_t now) {
@@ -470,8 +540,13 @@ static void jobsRestore() {
       const Opt *o = &svcOpts[k][opt];
       jobs[k].opt = (uint8_t)opt;
       strlcpy(jobs[k].name, o->name, sizeof jobs[k].name);
+#if KIOSK_DEMO
+      jobs[k].durMs = o->minutes * secPerMin() * 1000UL;
+      if ((uint32_t)rem * 1000UL > jobs[k].durMs) rem = jobs[k].durMs / 1000;       // demo mode toggled meanwhile
+#else
       jobs[k].durMs = o->minutes * 60UL * 1000UL;
       if ((uint32_t)rem * 1000UL > jobs[k].durMs) rem = jobs[k].durMs / 1000;       // the program got shorter meanwhile
+#endif
       jobs[k].startMs = millis() - (jobs[k].durMs - (uint32_t)rem * 1000UL);
       jobs[k].st = JS_RUN;
       Serial.printf("JOB %s resumed after restart, %lu s left\n", k ? "dry" : "wash", rem);
@@ -486,7 +561,11 @@ static void jobStart(int k, int opt) {
   jobs[k].opt = (uint8_t)opt;
   strlcpy(jobs[k].name, svcOpts[k][opt].name, sizeof jobs[k].name);
   jobs[k].startMs = millis();
+#if KIOSK_DEMO
+  jobs[k].durMs = svcOpts[k][opt].minutes * secPerMin() * 1000UL;
+#else
   jobs[k].durMs = svcOpts[k][opt].minutes * 60UL * 1000UL;
+#endif
   jobs[k].st = JS_RUN;
   jobSave(k, millis());
   jobsApplyRelays();
@@ -499,10 +578,17 @@ static void jobsTick(uint32_t now) {
   static uint32_t last = 0, lastSave = 0;
   uint32_t dt = last ? now - last : 0;
   last = now;
+#if KIOSK_DEMO
+  bool ctl = relayControl();
+#endif
   for (int k = 0; k < 2; k++) {
     if (jobs[k].st == JS_RUN) {
       uint8_t m = jobMask(k, now);
+#if KIOSK_DEMO
+      if (ctl && !(rl.up && rl.helloOk && (rl.mask & m) == m)) {                         // paused: time only counts while its relays are confirmed on
+#else
       if (!(rl.up && rl.helloOk && (rl.mask & m) == m)) {                                // paused: time only counts while its relays are confirmed on
+#endif
         jobs[k].startMs += dt;
         if ((int32_t)(jobs[k].startMs - now) > 0) jobs[k].startMs = now;
       }
@@ -520,7 +606,11 @@ static void jobsTick(uint32_t now) {
     }
   }
   if (now - lastSave > 60000UL) { lastSave = now; for (int k = 0; k < 2; k++) if (jobs[k].st == JS_RUN) jobSave(k, now); }
+#if KIOSK_DEMO
+  if (ctl) {                                                // keep the controller in line with the wanted relays
+#else
   {                                                         // keep the controller in line with the wanted relays
+#endif
     uint8_t want = jobMask(0, now) | jobMask(1, now);
     bool match = rl.up && rl.helloOk && rl.mask == want;
     if ((want || rl.mask) && now - relaySyncMs >= (match ? RELAY_KEEPALIVE_MS : RELAY_RETRY_MS)) {
@@ -711,6 +801,9 @@ static void animStart(void *var, lv_anim_exec_xcb_t cb, int32_t s, int32_t e, ui
 }
 
 static void bgOpaCb(void *v, int32_t x)   { lv_obj_set_style_bg_opa((lv_obj_t *)v, (lv_opa_t)x, 0); }
+#if KIOSK_DEMO
+static void textOpaCb(void *v, int32_t x) { lv_obj_set_style_text_opa((lv_obj_t *)v, (lv_opa_t)x, 0); }
+#endif
 static void transXCb(void *v, int32_t x)  { lv_obj_set_style_translate_x((lv_obj_t *)v, x, 0); }
 static void posYCb(void *v, int32_t x)    { lv_obj_set_y((lv_obj_t *)v, x); }
 
@@ -957,6 +1050,9 @@ static lv_obj_t *mkHeader(lv_obj_t *scr, Scr backTo, const char *right) {
   return NULL;
 }
 
+#if KIOSK_DEMO
+#include "demo_membership.inc"      // the member question, phone check, sample code and member home
+#endif
 // ============================== SCREEN: IDLE ==============================
 #include "nirmala_ui.h"
 static void wifiIconUpdate() {
@@ -1100,7 +1196,11 @@ static void evtService(lv_event_t *e) {
   svc = k;
   pick = 0;
   if (jobs[k].st != JS_FREE) { showScreen(jobs[k].st == JS_RUN ? SC_RUN : SC_DONE); return; }   // machine in use: show its progress
+#if KIOSK_DEMO
+  showScreen(memberActive ? SC_CYCLE : SC_MASK);
+#else
   showScreen(SC_CYCLE);
+#endif
 }
 
 static lv_obj_t *buildService() {
@@ -1162,12 +1262,28 @@ static lv_obj_t *buildService() {
 // ============================== SCREEN: CYCLE (service selection) ==============================
 // The programs of the chosen machine, with their price and duration. Tapping one goes straight to the QRIS payment.
 static lv_obj_t *cycCard[MAX_OPTS], *cycCap, *cycWarn;
+#if KIOSK_DEMO
+static int cycReady = -1;
+#else
 static int cycBlockNow = -1;
+#endif
 
+#if KIOSK_DEMO
+// "Mesin belum siap" while the relay controller does not answer (not in demo mode): never take money for a machine that cannot start
+#else
 // What stops a package from being bought right now: 0 nothing, 1 the relay controller does not answer ("Mesin belum siap": never take money for a
 // machine that cannot start), 2 the kiosk cannot take payments ("Pembayaran belum tersedia": never offer a payment that cannot be made).
 static int cycBlock() { return !controllerReady() ? 1 : (!payReady() ? 2 : 0); }
+#endif
 static void cycReadyRefresh() {
+#if KIOSK_DEMO
+  int r = controllerReady() ? 1 : 0;
+  if (r == cycReady) return;
+  cycReady = r;
+  if (r) { lv_obj_clear_flag(cycCap, LV_OBJ_FLAG_HIDDEN); lv_obj_add_flag(cycWarn, LV_OBJ_FLAG_HIDDEN); }
+  else   { lv_obj_add_flag(cycCap, LV_OBJ_FLAG_HIDDEN); lv_obj_clear_flag(cycWarn, LV_OBJ_FLAG_HIDDEN); }
+  for (int i = 0; i < svcN[svc]; i++) lv_obj_set_style_opa(cycCard[i], r ? LV_OPA_COVER : LV_OPA_40, 0);
+#else
   int b = cycBlock();
   if (b == cycBlockNow) return;
   cycBlockNow = b;
@@ -1177,10 +1293,15 @@ static void cycReadyRefresh() {
     lv_obj_add_flag(cycCap, LV_OBJ_FLAG_HIDDEN); lv_obj_clear_flag(cycWarn, LV_OBJ_FLAG_HIDDEN);
   }
   for (int i = 0; i < svcN[svc]; i++) lv_obj_set_style_opa(cycCard[i], b ? LV_OPA_40 : LV_OPA_COVER, 0);
+#endif
 }
 
 static void evtPick(lv_event_t *e) {
+#if KIOSK_DEMO
+  if (!controllerReady()) return;
+#else
   if (cycBlock()) return;
+#endif
   pick = (int)(intptr_t)lv_event_get_user_data(e);
   showScreen(SC_PAY);
 }
@@ -1216,7 +1337,11 @@ static lv_obj_t *buildCycle() {
     lv_obj_t *pr = mkLbl(c, rpText(rp, sizeof rp, o->amount), big ? &f_fredoka_28 : &f_fredoka_20, ac);
     lv_obj_align(pr, LV_ALIGN_BOTTOM_RIGHT, -16, -(top2 - (big ? 2 : 0)));
   }
+#if KIOSK_DEMO
+  cycReady = -1;
+#else
   cycBlockNow = -1;
+#endif
   cycReadyRefresh();
   return s;
 }
@@ -1225,6 +1350,10 @@ static lv_obj_t *buildCycle() {
 static uint32_t payStartMs = 0;
 static int payLastSec = -1;
 static lv_obj_t *payArc, *payTime;
+#if KIOSK_DEMO
+
+static void evtDemoPaid(lv_event_t *) { showScreen(SC_SUCCESS); }
+#endif
 
 static void orbitCb(void *var, int32_t v) {
   int16_t cx = 22, cy = 22, r = 24;
@@ -1246,7 +1375,11 @@ static lv_obj_t *buildPay() {
   lv_obj_t *card = mkBox(s, 56, 144, 208, 208, C_WHITE, 18);
   lv_obj_t *qr = lv_qrcode_create(card, QR_SIZE, C_NAVY, C_WHITE);
   lv_obj_center(qr);
+#if KIOSK_DEMO
+  lv_qrcode_update(qr, QRIS_PAYLOAD, strlen(QRIS_PAYLOAD));
+#else
   if (payQr[0]) lv_qrcode_update(qr, payQr, strlen(payQr));
+#endif
   lv_obj_t *scan = mkBox(card, 8, 12, 192, 5, C_TEAL, 2);
   animStart(scan, posYCb, 10, 190, 1500, 0, true, 1500);
 
@@ -1279,6 +1412,12 @@ static lv_obj_t *buildPay() {
   lv_obj_set_pos(payTime, 74, 396);
   lv_obj_t *hint = mkLbl(s, "Scan pakai e-wallet\natau m-banking", &f_nunito_14, C_LIGHT);
   lv_obj_set_pos(hint, 150, 396);
+#if KIOSK_DEMO
+
+  lv_obj_t *demoB = mkPill(s, "Demo: anggap sudah dibayar", 40, 442, 240, 34, C_NAVY, C_LIGHT, &f_nunito_14, evtDemoPaid, NULL);
+  lv_obj_set_style_border_width(demoB, 2, 0);
+  lv_obj_set_style_border_color(demoB, C_BLUE, 0);
+#endif
 
   payStartMs = millis();
   payLastSec = -1;
@@ -1377,6 +1516,10 @@ static lv_obj_t *buildSuccess() {
 static int runLastSec = -1;
 static lv_obj_t *runArc, *runTimeLbl;
 
+#if KIOSK_DEMO
+static void evtSkip(lv_event_t *) { if (jobs[svc].st == JS_RUN) jobs[svc].startMs = millis() - jobs[svc].durMs; }
+
+#endif
 static lv_obj_t *buildRun() {
   bool dry = svc == 1;
   lv_color_t ac = accentCol();
@@ -1405,6 +1548,12 @@ static lv_obj_t *buildRun() {
 
   mkLblC(s, "Sisa waktu", &f_nunito_14, C_LIGHT, 314);
   runTimeLbl = mkLblC(s, "00:00", &f_fredoka_64, C_WHITE, 330);
+#if KIOSK_DEMO
+
+  lv_obj_t *skip = mkPill(s, "Demo: lompat ke selesai", 50, 440, 220, 34, dry ? lv_color_hex(0x2A3B38) : C_NAVY, C_LIGHT, &f_nunito_14, evtSkip, NULL);
+  lv_obj_set_style_border_width(skip, 2, 0);
+  lv_obj_set_style_border_color(skip, ac, 0);
+#endif
 
   runLastSec = -1;
   return s;
@@ -2063,7 +2212,7 @@ static lv_obj_t *buildAbout() {
   strlcpy(v[0], machineName, sizeof v[0]);
   strlcpy(v[1], cfg.owner[0] ? cfg.owner : "-", sizeof v[1]);
   strlcpy(v[2], WiFi.status() == WL_CONNECTED ? tr("terhubung") : tr("tidak terhubung"), sizeof v[2]);
-  snprintf(v[3], sizeof v[3], "v%s", FW_VERSION);
+  snprintf(v[3], sizeof v[3], "v%s", FW_LABEL);
   for (int i = 0; i < 4; i++) {
     lv_obj_t *k = mkLbl(c1, K[i], &f_nunito_14, C_MUTED);
     lv_obj_set_pos(k, 14, 10 + i * 28);
@@ -2106,7 +2255,11 @@ static lv_obj_t *buildAbout() {
 
 // ============================== SCREEN: SETTINGS ==============================
 static lv_obj_t *setVal[5];
+#if KIOSK_DEMO
+static lv_obj_t *setBrightLbl, *setDemoLbl, *setResetLbl, *setWebLbl;
+#else
 static lv_obj_t *setBrightLbl, *setResetLbl, *setWebLbl;
+#endif
 static bool resetArmed = false;
 
 static void onCfgSaved() { updateMachineName(); saveCfg(); }
@@ -2169,6 +2322,13 @@ static void evtBright(lv_event_t *e) {
   } else if (c == LV_EVENT_RELEASED) {
     saveCfg();
   }
+#if KIOSK_DEMO
+}
+static void evtDemo(lv_event_t *e) {
+  cfg.demo = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
+  saveCfg();
+  lv_label_set_text(setDemoLbl, cfg.demo ? "1 detik = 1 menit" : "Durasi asli");
+#endif
 }
 static void resetDisarmCb(lv_timer_t *) {
   resetArmed = false;
@@ -2253,6 +2413,22 @@ static lv_obj_t *buildSettings() {
   lv_obj_add_event_cb(sl, evtBright, LV_EVENT_ALL, NULL);
   y += 88;
 
+#if KIOSK_DEMO
+  // demo mode switch row
+  lv_obj_t *dm = mkRow(list, y, 60, LV_SYMBOL_PLAY, "Mode demo", C_MINT, NULL, &setDemoLbl);
+  lv_obj_set_width(setDemoLbl, 150);
+  lv_label_set_text(setDemoLbl, cfg.demo ? "1 detik = 1 menit" : "Durasi asli");
+  lv_obj_t *sw = lv_switch_create(dm);
+  lv_obj_set_size(sw, 52, 28);
+  lv_obj_align(sw, LV_ALIGN_RIGHT_MID, -14, 0);
+  lv_obj_set_style_bg_color(sw, C_NAVY3, LV_PART_MAIN);
+  lv_obj_set_style_bg_color(sw, C_MINT, (lv_style_selector_t)LV_PART_INDICATOR | LV_STATE_CHECKED);
+  lv_obj_set_style_bg_color(sw, C_WHITE, LV_PART_KNOB);
+  if (cfg.demo) lv_obj_add_state(sw, LV_STATE_CHECKED);
+  lv_obj_add_event_cb(sw, evtDemo, LV_EVENT_VALUE_CHANGED, NULL);
+  y += 68;
+
+#endif
   mkRow(list, y, 60, LV_SYMBOL_TRASH, "Reset pabrik", lv_color_hex(0xFF6B6B), evtReset, &setResetLbl);
   lv_label_set_text(setResetLbl, "Hapus semua pengaturan");
   y += 68;
@@ -2275,7 +2451,11 @@ enum InfoRow { IR_OWNER, IR_OWNERID, IR_MID, IR_API, IR_KEY,
                IR_FWV, IR_OTAST, IR_LAST, IR_BUILD, IR_PART, IR_OTAURL,
                IR_RLST, IR_RLRST, IR_RLFR, IR_RLCMD, IR_RLUP, IR_RLMASK,
                IR_JWASH, IR_JDRY,
+#if KIOSK_DEMO
+               IR_UP, IR_HEAP, IR_DEMO, IR_BRIGHT, IR_COUNT };
+#else
                IR_UP, IR_HEAP, IR_BRIGHT, IR_COUNT };
+#endif
 struct InfoDef { const char *section, *key; uint8_t h; };            // section != NULL starts a new card
 static const InfoDef INFO_DEF[IR_COUNT] = {
   { "Pemilik dan mesin", "Pemilik", 24 }, { NULL, "ID pemilik", 24 }, { NULL, "ID mesin", 24 }, { NULL, "Server API", 62 }, { NULL, "Kunci API", 62 },
@@ -2283,7 +2463,11 @@ static const InfoDef INFO_DEF[IR_COUNT] = {
   { "Firmware", "Versi", 24 }, { NULL, "Pembaruan", 44 }, { NULL, "Update terakhir", 44 }, { NULL, "Build", 24 }, { NULL, "Partisi", 24 }, { NULL, "URL OTA", 62 },
   { "Kontroler relay", "Status", 24 }, { NULL, "Restart", 24 }, { NULL, "Frame", 24 }, { NULL, "Cmd gagal", 24 }, { NULL, "Uptime", 24 }, { NULL, "Relay aktif", 24 },
   { "Siklus", "Mesin cuci", 24 }, { NULL, "Pengering", 24 },
+#if KIOSK_DEMO
+  { "Sistem", "Uptime", 24 }, { NULL, "RAM bebas", 24 }, { NULL, "Mode demo", 24 }, { NULL, "Kecerahan", 24 },
+#else
   { "Sistem", "Uptime", 24 }, { NULL, "RAM bebas", 24 }, { NULL, "Kecerahan", 24 },
+#endif
 };
 static lv_obj_t *infoList, *infoVal[IR_COUNT], *infoBtnLbl;
 
@@ -2306,12 +2490,16 @@ static void infoRefresh() {
   infoSet(IR_MAC, WiFi.macAddress().c_str());
   webHost(u, sizeof u);
   snprintf(t, sizeof t, "http://%s.local", u); infoSet(IR_HOST, t);
-  infoSet(IR_FWV, "v" FW_VERSION);
+  infoSet(IR_FWV, "v" FW_LABEL);
   otaStatusText(t, sizeof t); infoSet(IR_OTAST, t);
   fmtLastUpdate(t, sizeof t); infoSet(IR_LAST, t);
   snprintf(t, sizeof t, "%s %s", __DATE__, __TIME__); infoSet(IR_BUILD, t);
   infoSet(IR_PART, esp_ota_get_running_partition()->label);
+  #if KIOSK_DEMO
+  infoSet(IR_OTAURL, "tidak dipakai");
+#else
   infoSet(IR_OTAURL, otaUrlEff()[0] ? otaUrlEff() : "belum diisi");
+#endif
   if (rl.helloOk) snprintf(t, sizeof t, "terhubung (fw %s)", rl.fw); else snprintf(t, sizeof t, rl.up ? "menyapa..." : "tidak terhubung");
   infoSet(IR_RLST, t);
   infoSet(IR_RLRST, rl.rst[0] ? rl.rst : "-");
@@ -2329,6 +2517,9 @@ static void infoRefresh() {
   uint32_t sec = now / 1000;
   snprintf(t, sizeof t, "%lu h %02lu j %02lu m", (unsigned long)(sec / 86400), (unsigned long)(sec / 3600 % 24), (unsigned long)(sec / 60 % 60)); infoSet(IR_UP, t);
   snprintf(t, sizeof t, "%u KB (maks %u KB)", (unsigned)(ESP.getFreeHeap() / 1024), (unsigned)(ESP.getMaxAllocHeap() / 1024)); infoSet(IR_HEAP, t);
+#if KIOSK_DEMO
+  infoSet(IR_DEMO, cfg.demo ? "aktif, 1 dtk = 1 mnt" : "mati (durasi asli)");
+#endif
   snprintf(t, sizeof t, "%d%%", cfg.bright); infoSet(IR_BRIGHT, t);
   lv_label_set_text(infoBtnLbl, rv ? "Sembunyikan data sensitif" : "Tampilkan data sensitif (PIN)");
   lv_obj_center(infoBtnLbl);
@@ -2711,7 +2902,11 @@ static lv_obj_t *buildRelayTest() {
 typedef lv_obj_t *(*BuildFn)();
 static const BuildFn BUILDERS[SC_COUNT] = { buildIdle, buildService, buildCycle, buildPay, buildSuccess, buildRun, buildDone,
                                           buildPin, buildSettings, buildWifi, buildEdit, buildOta,
+#if KIOSK_DEMO
+                                          buildMask, buildPhone, buildCheck, buildOtp, buildMemberHome, buildRelayTest, buildInfo, buildWebInfo, buildHealth, buildAbout };
+#else
                                           buildRelayTest, buildInfo, buildWebInfo, buildHealth, buildAbout };
+#endif
 
 static int blDummy = 0;
 
@@ -2738,7 +2933,11 @@ static void swapNow(Scr id, bool first) {
   curScr = id;
   if (id == SC_SETTINGS || id == SC_WIFI || id == SC_EDIT || id == SC_WEB) webStart(); else webStop();
   if (id != SC_PIN) pinReveal = false;
+#if KIOSK_DEMO
+  if (id == SC_IDLE) { infoRevealUntil = 0; memberReset(); }
+#else
   if (id == SC_IDLE) infoRevealUntil = 0;
+#endif
   if (id == SC_SUCCESS) ledFlash(LC_GREEN, 3);
   else if (id == SC_DONE) ledFlash(LC_GREEN, 5);
   lv_scr_load(n);
@@ -2760,7 +2959,11 @@ static void appTick(lv_timer_t *) {
   strlcpy(otaTel.machine, cfg.machineId, sizeof otaTel.machine);       // facts for the fleet dashboard heartbeat
   otaTel.relayOk = rl.up && rl.helloOk;
   otaTel.jobs = (jobs[0].st == JS_RUN ? 1 : 0) | (jobs[1].st == JS_RUN ? 2 : 0);
+#if KIOSK_DEMO
+  otaTel.screen = (uint8_t)curScr;
+#else
   otaTel.screen = screenWireId(curScr);
+#endif
   strlcpy(otaTel.relayFw, rl.fw, sizeof otaTel.relayFw);
   strlcpy(otaTel.relayRst, rl.rst, sizeof otaTel.relayRst);
   if (busy) return;
@@ -2809,6 +3012,21 @@ static void appTick(lv_timer_t *) {
       break;
     case SC_CYCLE:
       cycReadyRefresh();
+#if KIOSK_DEMO
+      if (now - lastActMs > IDLE_TIMEOUT_MS) showScreen(SC_IDLE);
+      break;
+    case SC_MASK:
+    case SC_PHONE:
+    case SC_MHOME:
+      if (now - lastActMs > IDLE_TIMEOUT_MS) showScreen(SC_IDLE);
+      break;
+    case SC_CHECK:
+      if (!chkFound && now - chkStart > 2800) checkFoundApply();
+      if (now - lastActMs > IDLE_TIMEOUT_MS) showScreen(SC_IDLE);
+      break;
+    case SC_OTP:
+      otpTick(now);
+#endif
       if (now - lastActMs > IDLE_TIMEOUT_MS) showScreen(SC_IDLE);
       break;
     case SC_SETTINGS: {
@@ -2943,6 +3161,9 @@ static bool applyProvisioned() {
     if (!strcmp(key, "lang")) cfg.lang = (uint8_t)atoi(v);
     if (!strcmp(key, "theme")) cfg.theme = (uint8_t)atoi(v);
     if (!strcmp(key, "bright")) cfg.bright = (uint8_t)atoi(v);
+#if KIOSK_DEMO
+    if (!strcmp(key, "demo")) cfg.demo = atoi(v) != 0;
+#endif
   });
   g_lang = cfg.lang;
   g_light = cfg.theme == 1;
@@ -3055,6 +3276,13 @@ static void debugKey(char c) {
       showScreen((Scr)(c - '0'));
     } else if (c == 'w') { svc = 0; pick = 1; goRun(); }
     else if (c == 'd') { svc = 1; pick = 1; goRun(); }
+#if KIOSK_DEMO
+    else if (c == 'a') showScreen(SC_MASK);
+    else if (c == 'f') { memberBack = SC_IDLE; showScreen(SC_PHONE); }
+    else if (c == 'k') { strlcpy(mDigits, "81234567890", sizeof mDigits); showScreen(SC_CHECK); }
+    else if (c == 'l') { strlcpy(mDigits, "81234567890", sizeof mDigits); showScreen(SC_OTP); }
+    else if (c == 'h') { memberActive = true; showScreen(SC_MHOME); }
+#endif
     else if (c == 'o') { otaForceCheck(); Serial.println("OTA: forced check"); }
     else if (c == 'O') { otaForceInstall = true; Serial.println("OTA: gate bypassed"); }
     else if (c == 'e') openEdit("Pemilik", "Nama pemilik atau usaha", cfg.owner, sizeof cfg.owner, false, false, 0, SC_SETTINGS, onCfgSaved);

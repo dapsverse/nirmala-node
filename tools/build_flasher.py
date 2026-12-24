@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Build the firmware that the site's flasher page (/flasher/) writes, and check that it is up to date.
 
-    python3 tools/build_flasher.py            # builds both firmwares with PlatformIO into ota-dashboard/public/flasher/
+    python3 tools/build_flasher.py            # builds the firmwares with PlatformIO into ota-dashboard/public/flasher/ (kiosk production + demo, relay driver)
     python3 tools/build_flasher.py --check    # builds nothing: exits 1 if those files no longer match the firmware sources (CI runs this)
 
 The page itself (index.html, app.js, ...) is in the same folder and is served by the Vercel site. Vercel has no PlatformIO,
-so the built files (esp32/, promini/, build.json) are committed: rebuild and commit them after every firmware change.
+so the built files (esp32/, esp32-demo/, promini/, build.json) are committed: rebuild and commit them after every firmware change.
 The installer script and the fonts are not built here: ota-dashboard/scripts/prepare-flasher.mjs copies them from node_modules.
 """
 import argparse
@@ -21,16 +21,21 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SITE = ROOT / "ota-dashboard" / "public" / "flasher"
-KIOSK_ENV = "esp32-3248s035"
+# The two kiosk firmwares the page offers: its folder in the site folder -> (PlatformIO environment, name the installer shows).
+# They are one source tree: the demo one is built with -DKIOSK_DEMO=1 (esp32-kiosk/src/variant.h).
+KIOSKS = {"esp32": ("esp32-3248s035", "Nirmala kiosk"), "esp32-demo": ("esp32-3248s035-demo", "Nirmala kiosk (demo)")}
+KIOSK_FILES = ["manifest.json", "bootloader.bin", "partitions.bin", "boot_app0.bin", "firmware.bin"]
+# Texts that only the demo firmware has on its screen. The production binary must hold none of them (that is the proof it has no demo code),
+# and the demo binary must hold all of them (that is the proof the flag took effect).
+DEMO_ONLY = ["Demo: anggap sudah dibayar", "Demo: lompat ke selesai", "Kamu member\nNirmala?", "WASHABLE DEMO - FAKE QR", "Mode demo"]
 DRIVER_BUILDS = {"8mhz": "promini_8mhz", "16mhz": "promini_16mhz"}    # by crystal; the page picks the file
 KIOSK_VERSION = "esp32-kiosk/src/version.h"
 DRIVER_VERSION = "promini-relay/src/main.cpp"
-GENERATED = ["build.json", "esp32", "promini"]                         # what this script owns inside the site folder
+GENERATED = ["build.json", *KIOSKS, "promini"]                         # what this script owns inside the site folder
 # Everything that ends up in the binaries: a change in any of these makes the committed files stale.
 SOURCES = {"esp32-kiosk": ["platformio.ini", "src", "include", "lib"], "promini-relay": ["platformio.ini", "src"], "shared": ["."]}
 SKIP = {".pio", "__pycache__", ".DS_Store"}
-NEEDED = ["esp32/manifest.json", "esp32/bootloader.bin", "esp32/partitions.bin", "esp32/boot_app0.bin", "esp32/firmware.bin",
-          *(f"promini/relay-{clock}.hex" for clock in DRIVER_BUILDS)]
+NEEDED = [*(f"{folder}/{name}" for folder in KIOSKS for name in KIOSK_FILES), *(f"promini/relay-{clock}.hex" for clock in DRIVER_BUILDS)]
 
 
 def output(*command):
@@ -82,16 +87,17 @@ def source_hash():
     return digest.hexdigest()
 
 
-def add_kiosk(site, pio, version):
-    extra = json.loads(output(pio, "project", "metadata", "-d", "esp32-kiosk", "-e", KIOSK_ENV, "--json-output"))[KIOSK_ENV]["extra"]
+def add_kiosk(site, pio, version, folder_name):
+    env, name = KIOSKS[folder_name]
+    extra = json.loads(output(pio, "project", "metadata", "-d", "esp32-kiosk", "-e", env, "--json-output"))[env]["extra"]
     images = [(int(image["offset"], 16), Path(image["path"])) for image in extra["flash_images"]]    # bootloader, partitions, boot_app0
-    images.append((int(extra["application_offset"], 16), ROOT / "esp32-kiosk/.pio/build" / KIOSK_ENV / "firmware.bin"))
-    folder = site / "esp32"
+    images.append((int(extra["application_offset"], 16), ROOT / "esp32-kiosk/.pio/build" / env / "firmware.bin"))
+    folder = site / folder_name
     folder.mkdir()
     for _, source in images:
         shutil.copy(source, folder / source.name)
     manifest = {
-        "name": "Nirmala kiosk",
+        "name": name,
         "version": version,
         "new_install_prompt_erase": True,     # without this the installer erases the chip: Wi-Fi, PIN and settings
         "new_install_improv_wait_time": 0,    # the kiosk has no Improv support, so do not wait for it
@@ -107,6 +113,22 @@ def add_driver(site):
         shutil.copy(ROOT / "promini-relay/.pio/build" / env / "firmware.hex", folder / f"relay-{clock}.hex")
 
 
+def variant_problems(site):
+    """Production holds no demo text and demo holds all of it, looked for in the binaries that are committed."""
+    problems = []
+    for folder, demo in (("esp32", False), ("esp32-demo", True)):
+        image = site / folder / "firmware.bin"
+        if not image.is_file():
+            continue
+        data = image.read_bytes()
+        for text in DEMO_ONLY:
+            if (text.encode() in data) != demo:
+                shown = text.replace("\n", " ")
+                problems.append(f"{folder}/firmware.bin is missing the demo text '{shown}' (was it built with -DKIOSK_DEMO=1?)" if demo
+                                else f"{folder}/firmware.bin holds the demo text '{shown}': the production firmware must have no demo code")
+    return problems
+
+
 def build(site):
     info = {
         "kiosk": firmware_version(KIOSK_VERSION),
@@ -116,7 +138,8 @@ def build(site):
         "repo": repo_name(),
     }
     pio = find_pio()
-    subprocess.run([pio, "run", "-d", "esp32-kiosk", "-e", KIOSK_ENV], cwd=ROOT, check=True)
+    kiosk_envs = [argument for env, _ in KIOSKS.values() for argument in ("-e", env)]
+    subprocess.run([pio, "run", "-d", "esp32-kiosk", *kiosk_envs], cwd=ROOT, check=True)
     envs = [argument for env in DRIVER_BUILDS.values() for argument in ("-e", env)]
     subprocess.run([pio, "run", "-d", "promini-relay", *envs], cwd=ROOT, check=True)
 
@@ -127,10 +150,14 @@ def build(site):
             shutil.rmtree(target)
         else:
             target.unlink(missing_ok=True)
-    add_kiosk(site, pio, info["kiosk"])
+    for folder_name in KIOSKS:
+        add_kiosk(site, pio, info["kiosk"], folder_name)
     add_driver(site)
+    problems = variant_problems(site)
+    if problems:
+        sys.exit("The built firmwares are not what the page promises:\n  - " + "\n  - ".join(problems))
     (site / "build.json").write_text(json.dumps(info, indent=2) + "\n", encoding="utf-8")    # last: a build that stopped half way fails --check
-    print(f"\nFlasher files ready in {site}  (kiosk {info['kiosk']}, relay driver {info['relay']}). Commit them.")
+    print(f"\nFlasher files ready in {site}  (kiosk {info['kiosk']} production and demo, relay driver {info['relay']}). Commit them.")
     print("Try it: cd ota-dashboard && npm run dev   then open http://localhost:3000/flasher in Chrome or Edge")
 
 
@@ -148,17 +175,19 @@ def check(site):
         if info.get("sources") != source_hash():
             problems.append("the firmware sources changed after the flasher files were built")
     problems += [f"{name} is missing" for name in NEEDED if not (site / name).is_file()]
-    if (site / "esp32/manifest.json").is_file():
-        manifest = json.loads((site / "esp32/manifest.json").read_text(encoding="utf-8"))
-        problems += [f"esp32/{part['path']} is listed in the manifest but missing"
-                     for build_ in manifest["builds"] for part in build_["parts"] if not (site / "esp32" / part["path"]).is_file()]
+    for folder in KIOSKS:
+        if (site / folder / "manifest.json").is_file():
+            manifest = json.loads((site / folder / "manifest.json").read_text(encoding="utf-8"))
+            problems += [f"{folder}/{part['path']} is listed in the manifest but missing"
+                         for build_ in manifest["builds"] for part in build_["parts"] if not (site / folder / part["path"]).is_file()]
+    problems += variant_problems(site)
     if problems:
         print("The flasher's firmware files are out of date:", file=sys.stderr)
         for problem in problems:
             print(f"  - {problem}", file=sys.stderr)
         print("Rebuild them with `python3 tools/build_flasher.py` (needs PlatformIO) and commit ota-dashboard/public/flasher/.", file=sys.stderr)
         sys.exit(1)
-    print(f"The flasher's firmware files match the sources (kiosk {info['kiosk']}, relay driver {info['relay']}).")
+    print(f"The flasher's firmware files match the sources (kiosk {info['kiosk']} production and demo, relay driver {info['relay']}).")
 
 
 def main():

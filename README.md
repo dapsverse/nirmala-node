@@ -51,7 +51,7 @@ The old GitHub Pages address (`https://dviviantoro.github.io/nirmala-node/`) now
 
 | Board | You need | On the page |
 |---|---|---|
-| Kiosk (ESP32-3248S035) | USB data cable | *Install kiosk firmware*. Leave *Erase device* unticked to keep Wi-Fi, PIN and settings. |
+| Kiosk (ESP32-3248S035) | USB data cable | Choose the *Firmware*: **Production** (ticked when the page opens, for kiosks that customers use) or **Demo** (to show the kiosk without a payment backend, never for customers), then *Install kiosk firmware*. Leave *Erase device* unticked to keep Wi-Fi, PIN and settings. |
 | Relay controller (Pro Mini) | USB-serial adapter on the 6-pin header, at the board's voltage | Choose frequency and voltage, then *Flash relay driver* |
 
 After flashing, the relay controller's card can also [switch each relay](web-flasher/README.md#test-the-relays) to check the wiring.
@@ -63,8 +63,9 @@ After a firmware change, run that script and commit the result; CI fails if the 
 
 ```bash
 # kiosk firmware
-pio run -d esp32-kiosk                  # build
-pio run -d esp32-kiosk -t upload        # flash over USB
+pio run -d esp32-kiosk                  # build the production firmware
+pio run -d esp32-kiosk -t upload        # flash it over USB
+pio run -d esp32-kiosk -e esp32-3248s035-demo   # the demo firmware (same sources, -DKIOSK_DEMO=1; see esp32-kiosk/README.md)
 
 # relay controller firmware
 pio run -d promini-relay                 # build (16 MHz; add -e promini_8mhz for an 8 MHz board)
@@ -72,7 +73,7 @@ pio run -d promini-relay -t upload       # upload through a USB-serial adapter a
 
 # tests (no hardware needed)
 ./tests/run_host_tests.sh               # relay controller core + ESP32 link
-tools/sim/screenshots.sh test           # kiosk cycle / relay logic (needs one pio run first)
+tools/sim/screenshots.sh test           # kiosk cycle / relay logic (needs one pio run first); SIM_DEMO=1 for the demo firmware
 node --test web-flasher/test/*.test.mjs           # the browser's Pro Mini uploader and relay tester
 
 # the website and its flasher

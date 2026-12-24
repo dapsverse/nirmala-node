@@ -35,7 +35,9 @@ bool rlRelay(uint8_t on, uint8_t, uint16_t) { g_cmdOn = on; return true; } void 
 bool rlAllOff() { g_cmdOn = 0; g_allOff++; return true; } bool rlStatus() { return true; }
 RlMeter rlMeters[2]; void rlMeterAsk(uint8_t) {} bool rlMeterAddr(uint8_t) { return true; }
 
+#if !KIOSK_DEMO
 #include "fake_qris.h"
+#endif
 #include "../../esp32-kiosk/src/main.cpp"
 #include "../../esp32-kiosk/src/i18n.cpp"
 
@@ -146,8 +148,12 @@ static void simTouchRead(lv_indev_drv_t *, lv_indev_data_t *d) { d->point.x = g_
 static void ensureIndev() { static bool done = false; if (done) return; done = true; lv_indev_drv_init(&simIndev); simIndev.type = LV_INDEV_TYPE_POINTER; simIndev.read_cb = simTouchRead; lv_indev_drv_register(&simIndev); }
 
 static int lintTotal = 0;
+#if KIOSK_DEMO
+static void step(uint32_t ms) { for (uint32_t t = 0; t < ms; t += 5) { g_ms += 5; loop(); } }
+#else
 static bool g_ctlEmu = false;                        // the controller of the pictures: it answers and its relays follow the last command
 static void step(uint32_t ms) { for (uint32_t t = 0; t < ms; t += 5) { g_ms += 5; if (g_ctlEmu) { rl.up = true; rl.helloOk = true; rl.mask = g_cmdOn; } loop(); } }
+#endif
 static void settle() { int guard = 0; while (busy && guard++ < 2000) step(5); }
 static void shot(const char *dir, const char *name, uint32_t animMs = 900) {
   step(animMs);
@@ -174,20 +180,32 @@ static int fails = 0;
 static void check(const char *n, bool ok) { printf("%s %s\n", ok ? "PASS" : "FAIL", n); if (!ok) fails++; }
 static int runTests() {
   setup(); settle();
+#if KIOSK_DEMO
+  cfg.demo = false;                                   // real time: 1 "minute" = 60 s
+#endif
   rl.up = true; rl.helloOk = true; rl.mask = 0;
+#if !KIOSK_DEMO
   payOnline = true;
+#endif
   auto ctl = [&](uint32_t ms) { for (uint32_t t = 0; t < ms; t += 100) { g_ms += 100; jobsTick(g_ms); rl.mask = g_cmdOn; } };   // emulated controller follows the last command
+#if KIOSK_DEMO
+  check("pay is allowed with a controller", controllerReady());
+  rl.up = false; check("pay is refused when the controller is gone", !controllerReady()); rl.up = true;
+#else
   check("a package can be bought with a controller and a payment backend", cycBlock() == 0);
   rl.up = false; check("buying is refused when the controller is gone", cycBlock() == 1); rl.up = true;
   payOnline = false; check("buying is refused while the kiosk cannot take payments", cycBlock() == 2);
   rl.up = false; check("the controller is named first when both are missing", cycBlock() == 1); rl.up = true;
   payOnline = true;
+#endif
   svc = 0; jobStart(0, 0);                            // wash, 1st program
   uint32_t dur = jobs[0].durMs;
+#if !KIOSK_DEMO
   check("a program minute is a real minute", dur == svcOpts[0][0].minutes * 60000UL);
   check("the heartbeat keeps the screen numbers that older firmware sent",
         screenWireId(SC_IDLE) == 0 && screenWireId(SC_EDIT) == 10 && screenWireId(SC_OTA) == 11 && screenWireId(SC_RTEST) == 17 && screenWireId(SC_INFO) == 18
         && screenWireId(SC_WEB) == 19 && screenWireId(SC_HEALTH) == 20 && screenWireId(SC_ABOUT) == 21);
+#endif
   ctl(3000);
   check("washer relays 1+2 commanded", g_cmdOn == 0x03);
   uint32_t r1 = jobRemainSec(0, g_ms);
@@ -207,6 +225,35 @@ static int runTests() {
   jobs[1].startMs = g_ms - jobs[1].durMs; ctl(2000);
   check("all off when everything is finished", jobs[1].st == JS_DONE && g_cmdOn == 0 && g_allOff > 0);
   { Preferences p; p.begin("jobs", true); check("nothing left to resume", p.getString("j0", "x") == "" && p.getString("j1", "x") == ""); }
+#if KIOSK_DEMO
+  // what only the presentation firmware does: the quick timer, the member question, the sample payment, no updates
+  jobs[0].st = jobs[1].st = JS_FREE;
+  cfg.demo = true; svc = 0; jobStart(0, 0);
+  check("demo mode: a program minute lasts one second", jobs[0].durMs == svcOpts[0][0].minutes * 1000UL);
+  jobs[0].st = JS_FREE;
+  go(SC_SERVICE); tap(160, 150); settle();
+  check("a guest is asked whether they are a member", curScr == SC_MASK);
+  evtAskNo(NULL); settle();
+  check("\"not a member\" goes on to the programs", curScr == SC_CYCLE);
+  go(SC_PHONE); evtMockMember(NULL); settle();
+  check("the sample member number goes on to the check page", curScr == SC_CHECK);
+  svc = 0; pick = 1; go(SC_PAY); evtDemoPaid(NULL); settle();
+  check("the sample \"paid\" button goes to the success page", curScr == SC_SUCCESS);
+  jobs[0].st = jobs[1].st = JS_FREE; svc = 0; jobStart(0, 0); go(SC_RUN); ctl(500); evtSkip(NULL); ctl(1500);
+  check("the sample \"skip\" button finishes the cycle", jobs[0].st == JS_DONE);
+  jobs[0].st = jobs[1].st = JS_FREE;
+  strlcpy(cfg.otaUrl, "https://example.com/manifest.json", sizeof cfg.otaUrl);
+  check("the presentation build never uses an update URL", otaUrlEff()[0] == 0);
+  cfg.otaUrl[0] = 0;
+  check("its version label says so", !strcmp(FW_LABEL, FW_VERSION " demo"));
+#else
+  // the production build takes the update URL it is given, and does not label itself
+  strlcpy(cfg.otaUrl, "https://example.com/manifest.json", sizeof cfg.otaUrl);
+  check("the production build uses the update URL it is given", !strcmp(otaUrlEff(), "https://example.com/manifest.json"));
+  cfg.otaUrl[0] = 0;
+  check("its version label is the plain version", !strcmp(FW_LABEL, FW_VERSION));
+#endif
+#if !KIOSK_DEMO
   // the way through the pages: no membership question, and nothing is sold without a payment backend
   jobs[0].st = jobs[1].st = JS_FREE;
   go(SC_SERVICE); tap(160, 150); settle();
@@ -240,6 +287,7 @@ static int runTests() {
     g_lang = LANG_ID; jobs[0].st = jobs[1].st = JS_FREE;
     check("no page shows demo or membership text", clean);
   }
+#endif
   // payment success page: no button, the cycle starts by itself after 5 s and the progress page follows
   jobs[0].st = jobs[1].st = JS_FREE; svc = 0; pick = 1; go(SC_SUCCESS); step(3500);
   check("success page waits, nothing started yet", curScr == SC_SUCCESS && jobs[0].st == JS_FREE);
@@ -256,7 +304,9 @@ static int runTests() {
 #include <chrono>
 static int runBench(int secs) {
   setup(); settle();
+#if !KIOSK_DEMO
   strlcpy(payQr, FAKE_QRIS, sizeof payQr);
+#endif
   struct B { const char *n; int scr; };
   const B list[] = { { "idle", SC_IDLE }, { "service", SC_SERVICE }, { "pay", SC_PAY }, { "run-wash", SC_RUN }, { "done", SC_DONE } };
   for (const B &b : list) {
@@ -315,9 +365,11 @@ int main(int argc, char **argv) {
   if (getenv("SIM_THEME")) g_nvs["washable/theme"] = getenv("SIM_THEME");
   setup();
   settle();
+#if !KIOSK_DEMO
   rl.up = true; rl.helloOk = true; strlcpy(rl.fw, "0.3.0", sizeof rl.fw);     // a controller that answers
   payOnline = true; strlcpy(payQr, FAKE_QRIS, sizeof payQr);                    // and a payment backend, with the made-up QR of the pictures
   g_ctlEmu = true;
+#endif
   shot(dir, "idle", 3600);                                        // the opening takes 3 s; the step loop is running
   evtMenu(NULL); shot(dir, "idle-menu", 300); evtMenu(NULL);        // dropdown open
   go(SC_ABOUT); shot(dir, "about", 500);
@@ -329,8 +381,12 @@ int main(int argc, char **argv) {
     optsSet(0, many, 4); svc = 0; go(SC_CYCLE); shot(dir, "cycle-4programs");
     optsSet(0, many, 2); svc = 0; go(SC_CYCLE); shot(dir, "cycle-2programs");
     optsSet(0, keep, kn); }
+#if KIOSK_DEMO
+  { bool d = cfg.demo, u = rl.up, h = rl.helloOk; cfg.demo = false; rl.up = false; rl.helloOk = false; svc = 1; go(SC_CYCLE); shot(dir, "cycle-not-ready"); cfg.demo = d; rl.up = u; rl.helloOk = h; }
+#else
   { g_ctlEmu = false; rl.up = false; rl.helloOk = false; svc = 1; go(SC_CYCLE); shot(dir, "cycle-not-ready"); rl.up = true; rl.helloOk = true; g_ctlEmu = true; }
   { payOnline = false; svc = 0; go(SC_CYCLE); shot(dir, "cycle-no-payment"); payOnline = true; }        // what a kiosk shows until it is connected to the payment backend
+#endif
   svc = 0; pick = 1; go(SC_PAY);   shot(dir, "pay", 600);
   go(SC_SUCCESS); shot(dir, "success", 1000);
   goRun(); settle();
@@ -346,7 +402,16 @@ int main(int argc, char **argv) {
   go(SC_SERVICE); shot(dir, "service-busy", 1200);
   jobs[1].st = JS_FREE; go(SC_SERVICE); shot(dir, "service-parallel", 1200);          // washing, and the dryer can be ordered meanwhile
   jobs[0].st = jobs[1].st = JS_FREE;
+#if KIOSK_DEMO
+  go(SC_MASK); shot(dir, "member-ask");
+  mDigits[0] = 0; strlcpy(mDigits, "81234567890", sizeof mDigits); go(SC_PHONE); shot(dir, "member-phone", 500);
+  go(SC_CHECK); shot(dir, "member-check", 600);
+  go(SC_OTP); shot(dir, "member-otp", 500);
+  memberActive = true; go(SC_MHOME); shot(dir, "member-home");
+  memberActive = false;
+#else
   g_ctlEmu = false;                                                   // the next pages set what they show of the controller themselves
+#endif
   go(SC_PIN); shot(dir, "pin", 500);
   go(SC_SETTINGS); shot(dir, "settings", 600);
   go(SC_WIFI); shot(dir, "wifi", 600);

@@ -42,10 +42,10 @@ The same pages in English (the **EN** button on the first page):
 
 - **First page**: only the "Sentuh untuk mulai" button continues (touching elsewhere does nothing). The header row holds the **ID | EN** toggle, an **"i" information button** (public page with the machine name, operator, Wi-Fi state, firmware version and a three-step how-to; the "i" is green when Wi-Fi is connected, orange when not) and the settings gear.
 - **Two languages**: an **ID | EN** toggle on the first page switches the whole kiosk (all pages, the PC web form and update messages) between Indonesian and English; the choice is saved and survives updates. All texts are in one table (`src/i18n.cpp`, `tr("indonesian text")` returns the English text); to add a language, add a column there.
-- **Customer flow**: Idle -> choose service (Cuci / Keringkan) -> choose program -> pay with QRIS -> payment success -> washing / drying -> cycle done. Every customer is a guest: there is no membership and nothing to sign in to.
+- **Customer flow**: Idle -> choose service (Cuci / Keringkan) -> choose program -> pay with QRIS -> payment success -> washing / drying -> cycle done. Every customer is a guest: there is no membership and nothing to sign in to (the demo firmware asks the member question).
 - **Wash and dry programs** with price and duration (Hemat / Reguler / Intensif, Hangat / Standar / Kering total). The lists are runtime data (`svcOpts`, up to 4 per machine, set with `optsSet`), so the backend `GET /config` `programs` can replace the built-in defaults; the page lays out any count from 1 to 4. Tapping a program goes straight to the QRIS payment.
 - **Both machines at once**: the service page shows a countdown badge on every machine that is running (or "Selesai · ambil"), the other machine can be ordered while the first one runs, and the progress page has a back arrow to the service page.
-- **QRIS payment page**: the QR of the order, drawn as crisp vector modules from the QRIS payload the payment backend returns (up to 512 characters), with a 5-minute timer. The firmware has no built-in QR and no "paid" button. Until the payment backend is connected (`payReady()` in `src/main.cpp`), the program list says "Pembayaran belum tersedia" and a package cannot be chosen: see [Known limitations](#known-limitations).
+- **QRIS payment page**: the QR of the order, drawn as crisp vector modules from the QRIS payload the payment backend returns (up to 512 characters), with a 5-minute timer. The production firmware has no built-in QR and no "paid" button (the demo firmware has a sample one). Until the payment backend is connected (`payReady()` in `src/main.cpp`), the program list says "Pembayaran belum tersedia" and a package cannot be chosen: see [Known limitations](#known-limitations).
 - **Animated UI on every page** (bubbles, waves, tumbling drum, heat, confetti), tuned to run smoothly (20-65 refreshes/s measured on the device).
 - **Admin settings** behind a 6-digit PIN: Wi-Fi, PIN, brightness, device info, factory reset, restart.
 - **Settings rows** (each opens its own page): Wi-Fi, **Form web** (QR code and address), PIN, **Kesehatan relay**, relay test, brightness, factory reset, restart, **Info perangkat**.
@@ -133,7 +133,7 @@ change `LED_R_PIN`, `LED_G_PIN`, `LED_B_PIN`, `LED_ACTIVE_LOW` and `LED_LEVEL` (
   It is plain HTTP, so use it on a trusted network.
 - **Info perangkat** (a row in Settings) opens its own scrolling page with cards for owner and machine (owner, owner ID, machine ID, API URL and key), network (Wi-Fi, status and signal, IP, MAC, web form address), firmware (version, update status, **date and time of the last OTA update** in WIB, build time, running partition, OTA URL), the relay controller (link, last restart reason, frame counters, relay mask), the two cycles (remaining time) and the system (uptime, free RAM, brightness). The API URL and key stay hidden until you tap "Tampilkan data sensitif" and enter the PIN (visible for 30 s).
 - **Dashboard credentials** (firmware 1.4.0): the outlet ID, set code and one device secret each for the washer and the dryer, as the Nirmala dashboard hands them out (Machine API, `X-Outlet-Id`, `X-Set-Code`, and the key each machine's requests are signed with). They can only be set from the [web flasher](../web-flasher/README.md#kiosk-settings), with keys `outlet`, `setcode`, `secw`, `secd`, and the kiosk checks their shape. The secrets are never shown, printed or sent back: over USB the kiosk only says *which* of the four it holds. They are kept in NVS and in the flash mirror, are wiped by *Reset pabrik*, and nothing in this firmware signs a request with them yet.
-- **Real durations only**: a program's minutes are real minutes (60 s each). The firmware has no demo or test mode, no sample data and no hidden buttons.
+- **Real durations only**: a program's minutes are real minutes (60 s each). The production firmware has no demo or test mode, no sample data and no hidden buttons. (The separate [demo firmware](#production-and-demo-firmware) has them, and is never put on a customer's kiosk.)
 - **Brightness**, **Reset pabrik** (double-tap to confirm) and **Mulai ulang** are in Settings too.
 - Idle timeouts: customer pages return to the first page after 60 s, admin pages after 3 min.
 
@@ -161,15 +161,42 @@ Locally, from the repo root: `python3 tools/release.py 1.2.0 --min-version 1.1.0
 Only `v*` tags are kiosk releases: other firmware (e.g. `relay-v*`) must never become the repository's *latest* release, or the kiosks' OTA URL would point at it (the relay controller workflow publishes with `--latest=false`).
 `src/version.h` holds `FW_VERSION` (the release script and CI rewrite it).
 
+## Production and demo firmware
+
+The same sources build two firmwares. Which one a kiosk runs is decided when it is flashed: the [flasher page](https://nirmala-node.vercel.app/flasher) offers both under *Firmware*, and Production is ticked when the page opens.
+
+| | Production (the default) | Demo |
+|---|---|---|
+| For | kiosks that customers use | showing the kiosk without a payment backend (a presentation, the bench) |
+| PlatformIO environment | `esp32-3248s035`, what `pio run` builds | `esp32-3248s035-demo` (`-DKIOSK_DEMO=1`) |
+| Payment page | the QR of the order, once the payment client exists; until then "Pembayaran belum tersedia" | a sample QRIS that no payment app can pay, with a "Demo: anggap sudah dibayar" button |
+| Program minutes | real, 60 s each | 1 second each (the "Mode demo" switch in Settings goes back to real time) |
+| Progress page | no extra buttons | a "Demo: lompat ke selesai" button |
+| Member question | none: every customer is a guest | "Kamu member Nirmala?", a sample phone check and the sample code `123456` |
+| Relay controller | needed: nothing is sold without it ("Mesin belum siap") | optional while demo mode is on: the cycle runs on its own clock |
+| Updates over the air | yes | never: an update would turn it into a production kiosk, and its heartbeat would show up in the fleet |
+| Shown as | `v1.5.0` | `v1.5.0 demo` (the information page and *Info perangkat*) |
+| Flash used (of 1,966,080 bytes) | 90.6 % | 93.3 % |
+| Released | yes: `v*` tags, `tools/release.py` | no, only flashed from the flasher page |
+
+How it is built: `src/variant.h` defines `KIOSK_DEMO` (0 unless the environment sets it). Everything that only the demo firmware has sits between `#if KIOSK_DEMO` and `#endif` in `main.cpp`, `i18n.cpp` and `provision.h` (the member question is a file of its own, `src/demo_membership.inc`), and the production build compiles none of it. Nothing hides behind a switch: the production binary does not hold the demo texts at all, and three checks keep it so.
+
+- `tests/production_guard.py` (part of `tests/run_host_tests.sh`) cuts the `#if KIOSK_DEMO` parts out and fails if the rest of the firmware sources has the word demo or member.
+- `python3 tools/build_flasher.py --check` (CI) looks for the demo texts inside the committed `firmware.bin` files: the production one must hold none of them, the demo one all of them.
+- `bash tools/sim/screenshots.sh test` (production) and `SIM_DEMO=1 bash tools/sim/screenshots.sh test` (demo) run the logic checks of each build in the simulator. The production run also checks that no page shows demo or member text, in both languages.
+
+To change something only the demo firmware has, edit it between the `#if KIOSK_DEMO` lines and test both builds; to add something for both, write it outside them. Test the flag only as `#if KIOSK_DEMO` or `#if !KIOSK_DEMO` (with `#else`): the guard rejects other forms.
+
 ## Build and flash
 
-**From the browser:** the [firmware flasher](https://nirmala-node.vercel.app/flasher) installs the kiosk firmware over USB from Chrome or Edge. Unplug the controller's wire from IO3 (RX0) first, and leave *Erase device* unticked to keep the saved settings. The same page has a form for the kiosk's settings (the dashboard's outlet ID, set code and two device secrets, Wi-Fi, PIN, and under *More options* the OTA URL and demo mode) and sends them over that cable after installing, so nothing has to be typed on the screen ([details](../web-flasher/README.md#kiosk-settings)).
+**From the browser:** the [firmware flasher](https://nirmala-node.vercel.app/flasher) installs the kiosk firmware over USB from Chrome or Edge. Unplug the controller's wire from IO3 (RX0) first, and leave *Erase device* unticked to keep the saved settings. The same page has a form for the kiosk's settings (the dashboard's outlet ID, set code and two device secrets, Wi-Fi, PIN, and under *More options* the OTA URL) and sends them over that cable after installing, so nothing has to be typed on the screen ([details](../web-flasher/README.md#kiosk-settings)). The page offers two firmwares under *Firmware*: **Production**, which is ticked when the page opens, and **Demo** ([what differs](#production-and-demo-firmware)).
 
 **With [PlatformIO](https://platformio.org/):** run these in `esp32-kiosk/` (or use `pio run -d esp32-kiosk` from the repo root). The platform is pinned (`espressif32@6.12.0`) so every OTA build uses the same core.
 
 ```bash
-pio run                        # build
-pio run -t upload              # flash over USB
+pio run                        # build the production firmware
+pio run -t upload              # flash it over USB
+pio run -e esp32-3248s035-demo # build the demo firmware (add -t upload to flash it)
 pio device monitor             # serial log, 57600 baud
 ```
 
@@ -255,6 +282,8 @@ esp32-kiosk/
   src/ota.cpp/.h      OTA check, download, verification, rollback guard
   src/relay_link.cpp  serial JSON link to the relay controller
   src/version.h       FW_VERSION (rewritten by tools/release.py / the release workflow)
+  src/variant.h       KIOSK_DEMO: 0 = production, 1 = demo firmware (see Production and demo firmware)
+  src/demo_membership.inc  the demo firmware's member question; the production build does not include it
   src/fonts/          Fredoka + Nunito (OFL) as LVGL fonts
   data/cert/          CA certificate bundle embedded for HTTPS
 ../shared/relay_proto/  protocol helpers shared with the controller firmware (added with -I in platformio.ini)
@@ -267,10 +296,10 @@ Libraries: LVGL 8.3, TFT_eSPI. Fonts: Fredoka and Nunito (SIL Open Font License)
 
 ## Known limitations
 
-- **The kiosk cannot take payments yet.** The payment client (Machine API `POST /payments`, which returns `qr_string`, then the server's `START` command) is not built in, so `payReady()` stays false: the program list says "Pembayaran belum tersedia" and no cycle can be bought from the screen. This is deliberate: the firmware holds no sample QR and no way to fake a payment. See [the integration plan](../docs/nirmala-integration-plan.md).
+- **The kiosk cannot take payments yet.** The payment client (Machine API `POST /payments`, which returns `qr_string`, then the server's `START` command) is not built in, so `payReady()` stays false: the program list says "Pembayaran belum tersedia" and no cycle can be bought from the screen. This is deliberate: the production firmware holds no sample QR and no way to fake a payment (the demo firmware does, and says so). See [the integration plan](../docs/nirmala-integration-plan.md).
 - Still placeholders until the backend sends the real ones: the built-in programs and prices (`optsDefaults()`), the wash and dry phase tables, the contact on the About page (`CONTACT_*`, or `-D` flags) and the factory admin PIN `123456`.
 - OTA images are not signed yet.
-- The firmware uses about 91% of a 1.9 MB OTA slot (1,782,669 of 1,966,080 bytes in 1.5.0), so keep an eye on size when adding features: the payment client has to fit in what is left.
+- The production firmware uses about 91% of a 1.9 MB OTA slot (1,781,741 of 1,966,080 bytes in 1.5.0; the demo firmware 93%), so keep an eye on size when adding features: the payment client has to fit in what is left.
 
 ## Animation performance
 

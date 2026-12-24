@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # usage: screenshots.sh [test]   (default: render screenshots; "test": run the headless cycle/relay checks instead)
+# SIM_DEMO=1 builds the presentation firmware (KIOSK_DEMO=1) instead of the production one: only "test" and "build" are allowed with it,
+# so its pictures can never overwrite the production ones in docs/img.
 # Render every kiosk screen on the PC (real UI code + LVGL, no hardware) into docs/img/screens/.
 # Needs: a C/C++ compiler, python3, and the PlatformIO library cache (run `pio run` once in esp32-kiosk/).
 set -euo pipefail
@@ -10,6 +12,9 @@ SIM=tools/sim
 FLAGS="${SIM_OPT:--O1} -w -DLV_CONF_SKIP=1 -DLV_COLOR_DEPTH=16 -DLV_USE_QRCODE=1 -DLV_COLOR_16_SWAP=1 -DLV_MEM_CUSTOM=1 -DLV_INV_BUF_SIZE=128 \
  -DLV_FONT_MONTSERRAT_16=1 -DLV_FONT_MONTSERRAT_20=1 -DLV_FONT_MONTSERRAT_28=1 -DLV_FONT_MONTSERRAT_48=1 -DDEBUG_KEYS=0 \
  -I $SIM/stubs -I $LVGL -I $LVGL/src -I shared/relay_proto -I esp32-kiosk/src"
+if [ -n "${SIM_DEMO:-}" ]; then
+  case "${1:-}" in test|build) FLAGS="$FLAGS -DKIOSK_DEMO=1" ;; *) echo "SIM_DEMO=1 works with 'test' or 'build' only" >&2; exit 2 ;; esac
+fi
 mkdir -p "$OUT/obj"
 for f in $(find "$LVGL/src" -name '*.c') esp32-kiosk/src/fonts/*.c esp32-kiosk/src/brand.c; do
   o="$OUT/obj/$(echo "$f" | tr '/' '_').o"; [ -f "$o" ] || cc $FLAGS -c "$f" -o "$o" &

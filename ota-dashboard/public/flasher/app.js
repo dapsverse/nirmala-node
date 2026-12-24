@@ -207,6 +207,27 @@ relayButtons.forEach((relay) => relay.addEventListener('click', () => {
   tester.set(Number(relay.dataset.relay), relay.getAttribute('aria-pressed') !== 'true');
 }));
 
+// ---- which kiosk firmware: production, or demo ----------------------------------------------------------------------
+// Two bundles are committed next to each other (tools/build_flasher.py). The installer reads its manifest when the button is pressed.
+const MANIFESTS = { production: '/flasher/esp32/manifest.json', demo: '/flasher/esp32-demo/manifest.json' };
+const kioskCard = $('.board.kiosk');
+const variant = () => (document.querySelector('input[name="variant"]:checked')?.value === 'demo' ? 'demo' : 'production');
+
+function paintVersions() {
+  for (const el of document.querySelectorAll('[data-version]')) {
+    const version = build[el.dataset.version];
+    if (version) el.textContent = `firmware ${version}${el.dataset.version === 'kiosk' && variant() === 'demo' ? ' · demo' : ''}`;
+  }
+}
+
+function paintVariant() {
+  const choice = variant();                                   // a reload can bring a remembered choice back: the page always follows what is ticked
+  kioskCard.dataset.variant = choice;
+  $('esp-web-install-button').setAttribute('manifest', MANIFESTS[choice]);
+  paintVersions();
+}
+document.querySelectorAll('input[name="variant"]').forEach((radio) => radio.addEventListener('change', paintVariant));
+
 // ---- kiosk settings --------------------------------------------------------------------------------------------------
 const form = $('#kiosk-setup');
 const sendButton = $('#send-settings');
@@ -396,6 +417,7 @@ if (!supported) {
 }
 describeBoard();                                   // a reload can keep the choices
 enable();
+paintVariant();
 readForm();
 
 // The language was switched (top bar): say everything again in the new one.
@@ -409,14 +431,14 @@ onLang(() => {
   paintPasteNote();
   paintBuild();
   paintHint();
-  for (const el of document.querySelectorAll('[data-version]')) if (build[el.dataset.version]) el.textContent = `firmware ${build[el.dataset.version]}`;
+  paintVersions();
 });
 
 fetch('/flasher/build.json', { cache: 'no-store' })
   .then((response) => response.json())
   .then((info) => {
     build = info;
-    document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `firmware ${info[el.dataset.version]}`; });
+    paintVersions();
     paintBuild();
     $('#build').hidden = false;
     if (info.repo) {

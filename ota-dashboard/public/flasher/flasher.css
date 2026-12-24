@@ -56,6 +56,23 @@ esp-web-install-button { display: block; }
 .choice input:disabled + span { opacity: .55; }
 .board > .alert { margin-top: 12px; font-size: 14px; }
 
+/* which kiosk firmware: production or demo; what only matters for the demo one is hidden while production is chosen */
+.board[data-variant="production"] .demo-only { display: none !important; }
+.variants { display: grid; gap: 10px; min-width: 0; margin: 22px 0 0; padding: 0; border: 0; }
+.variants legend { margin-bottom: 8px; padding: 0; color: var(--c); font: 600 17px var(--display); }
+.variant { position: relative; display: block; cursor: pointer; }
+.variant input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.variant .body { position: relative; display: block; padding: 12px 16px 12px 48px; border: 1px solid var(--border); border-radius: 16px; background: var(--surface); pointer-events: none; transition: border-color .15s; }
+.variant .body::before { content: ""; position: absolute; left: 16px; top: 16px; width: 18px; height: 18px; border: 2px solid var(--c); border-radius: 50%; }
+.variant:hover input:not(:checked) + .body { border-color: var(--c); }
+.variant input:checked + .body { border-color: var(--c); background: var(--surface-2); }
+.variant input:checked + .body::before { background: radial-gradient(circle, var(--c) 0 42%, transparent 48%); }
+.variant input:focus-visible + .body { outline: 3px solid var(--accent); outline-offset: 2px; }
+.variant b { display: block; font: 600 18px var(--display); }
+.variant em { margin-left: 8px; color: var(--muted); font: 500 12px var(--display); font-style: normal; letter-spacing: .12em; text-transform: uppercase; }
+.variant .desc { display: block; margin-top: 4px; color: var(--muted); font-size: 14px; }
+.board > .alert#demo-note { margin-bottom: 12px; }
+
 /* the kiosk's settings */
 .settings { margin-block: 4px 22px; padding-top: 22px; border-top: 1px solid var(--border); }
 h3 { font-size: 24px; }

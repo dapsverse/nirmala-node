@@ -1,4 +1,5 @@
 #pragma once
+#include "variant.h"
 /*
  * Settings sent by the web flasher over the USB serial port (ota-dashboard/public/flasher/provision.js), so a freshly flashed kiosk needs no typing.
  * Same framing as the relay protocol ({json}*CRC on UART0):
@@ -35,12 +36,19 @@ static const Rule RULES[] = {
   { "lang",    1,          NUMBER,    0, 1 },
   { "theme",   1,          NUMBER,    0, 1 },
   { "bright",  3,          NUMBER,   20, 100 },
+#if KIOSK_DEMO
+  { "demo",    1,          NUMBER,    0, 1 },
+#endif
   { "outlet",  MAX_OUTLET,  UUID,     0, 0 },
   { "setcode", MAX_SETCODE, SET_CODE, 0, 0 },
   { "secw",    SECRET_HEX,  SECRET,   0, 0 },
   { "secd",    SECRET_HEX,  SECRET,   0, 0 },
 };
+#if KIOSK_DEMO
+constexpr int RULE_COUNT = 17;
+#else
 constexpr int RULE_COUNT = 16;
+#endif
 static_assert(sizeof RULES / sizeof *RULES == RULE_COUNT, "RULE_COUNT");
 
 enum Action : uint8_t { NONE, REPLY, APPLY };

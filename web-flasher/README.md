@@ -6,8 +6,17 @@ It is the `/flasher` page of the [Nirmala node website](../ota-dashboard/README.
 
 | Board | How the page writes it |
 |---|---|
-| Kiosk, ESP32-3248S035 | [ESP Web Tools](https://esphome.github.io/esp-web-tools/): bootloader, partition table, `boot_app0` and the firmware at `0x1000`, `0x8000`, `0xe000`, `0x10000`. The settings area (`0x9000`-`0xDFFF`) is only touched if *Erase device* is ticked. |
+| Kiosk, ESP32-3248S035 | [ESP Web Tools](https://esphome.github.io/esp-web-tools/): bootloader, partition table, `boot_app0` and the firmware at `0x1000`, `0x8000`, `0xe000`, `0x10000`. The settings area (`0x9000`-`0xDFFF`) is only touched if *Erase device* is ticked. Two firmwares to choose from: [production or demo](#kiosk-firmware-production-or-demo). |
 | Relay controller, Pro Mini (8 or 16 MHz) | `avr-flash.js` talks to the serial bootloader (57600, then 38400 and 115200 baud), checks the chip is an ATmega328P, writes, reads everything back, then asks the firmware for its version. |
+
+## Kiosk firmware: production or demo
+
+The kiosk card asks which firmware to install, under *Firmware*:
+
+- **Production** (ticked when the page opens, and the one for any kiosk that customers use): no demo features and no member question; payments stay unavailable until the kiosk has its connection to the Nirmala backend.
+- **Demo**, for showing the kiosk without a backend: a sample QRIS with a "mark as paid" button, 1 second = 1 minute, a "skip to finish" button and the member question with a sample code. It never updates itself over the air. Choosing it shows a warning, the install button says *demo* and the version badge reads *firmware 1.5.0 · demo*.
+
+Both come from the same kiosk sources ([how they differ](../esp32-kiosk/README.md#production-and-demo-firmware)), and each has its own manifest: `esp32/manifest.json` and `esp32-demo/manifest.json`. The page only changes the installer's `manifest` before it opens; the settings form, *Send settings only* and the relay driver are the same for both. The relay driver has one firmware: it never had demo code.
 
 ## Kiosk settings
 
@@ -62,12 +71,12 @@ The page is in Bahasa Indonesia or English, whichever the visitor chose (the sam
 Vercel has no PlatformIO, so the firmware the page writes is **built on your computer and committed**:
 
 ```bash
-python3 tools/build_flasher.py        # from the repo root, needs PlatformIO: builds both firmwares into ota-dashboard/public/flasher/
+python3 tools/build_flasher.py        # from the repo root, needs PlatformIO: builds the kiosk (production and demo) and the relay driver into ota-dashboard/public/flasher/
 git add ota-dashboard/public/flasher && git commit
 ```
 
 Do this after every change under `esp32-kiosk/`, `promini-relay/` or `shared/`; pushing to `master` then redeploys the site.
-CI runs `python3 tools/build_flasher.py --check`, which builds nothing and fails when the committed files are older than the sources (it compares a checksum of the sources and the firmware versions), so a stale flasher cannot be merged.
+CI runs `python3 tools/build_flasher.py --check`, which builds nothing and fails when the committed files are older than the sources (it compares a checksum of the sources and the firmware versions), so a stale flasher cannot be merged. It also looks inside the two kiosk binaries: the demo texts must be in the demo one and in none of the production one.
 The page shows both firmware versions and a short build id, which is the start of that checksum.
 The page is public, so anyone with the link can download the firmware; do not build secrets into it.
 
@@ -87,7 +96,7 @@ cd ota-dashboard && npm install && npm run dev    # then open http://localhost:3
 node --test web-flasher/test/*.test.mjs    # from the repo root, no hardware (the relay tester's tests need a C++ compiler)
 ```
 
-The uploader is tested against a fake bootloader; the relay tester against the controller's own logic (`promini-relay/src`) compiled for your computer, and the kiosk settings against the kiosk's own protocol code (`esp32-kiosk/src/provision.h`).
+The uploader is tested against a fake bootloader; the relay tester against the controller's own logic (`promini-relay/src`) compiled for your computer, and the kiosk settings against the kiosk's own protocol code (`esp32-kiosk/src/provision.h`). `test/firmware-choice.test.mjs` ties the Production / Demo choice to the files: both manifests, their images, their names, and the demo texts in the right binary only.
 
 ## If flashing fails
 
@@ -108,7 +117,7 @@ ota-dashboard/public/flasher/
   relay-tester.js           switches the relays over the same port, no page code
   provision.js              sends the kiosk settings after installing, no page code
   package.json              only tells Node these are ES modules (the tests import them)
-  esp32/, promini/, build.json   the firmware, built by tools/build_flasher.py and committed
+  esp32/, esp32-demo/, promini/, build.json   the firmware (kiosk production, kiosk demo, relay driver), built by tools/build_flasher.py and committed
   vendor/esp-web-tools/     the USB installer, copied from npm at build time, not committed
 ota-dashboard/public/fonts/ Fredoka and Nunito, copied from npm at build time, not committed
 web-flasher/test/           node --test

@@ -75,7 +75,7 @@ export const COPY: Record<Lang, Copy> = {
       title: "Flash and test from the browser",
       lead: "Write the firmware of the kiosk and the relay controller over USB, put the kiosk's settings on it, and switch every relay to check the wiring. Nothing to install, nothing uploaded.",
       points: [
-        "Kiosk: ESP32 over USB. The dashboard credentials, Wi-Fi and PIN go over the same cable",
+        "Kiosk: ESP32 over USB, production firmware or a demo one for showing it. The dashboard credentials, Wi-Fi and PIN go over the same cable",
         "Relay controller: Pro Mini through a USB-serial adapter, 8 or 16 MHz",
         "Relay tester: press a relay to close it, “All off” to open everything",
         "Works in Chrome or Edge on a computer",
@@ -153,7 +153,7 @@ export const COPY: Record<Lang, Copy> = {
       title: "Pasang dan uji dari browser",
       lead: "Pasang firmware kios dan pengendali relay lewat USB, isi pengaturan kios, dan nyalakan tiap relay untuk memeriksa kabel. Tidak ada yang perlu dipasang, tidak ada yang diunggah.",
       points: [
-        "Kios: ESP32 lewat USB. Kredensial dashboard, Wi-Fi, dan PIN ikut dikirim lewat kabel yang sama",
+        "Kios: ESP32 lewat USB, firmware produksi atau firmware demo untuk memperagakannya. Kredensial dashboard, Wi-Fi, dan PIN ikut dikirim lewat kabel yang sama",
         "Pengendali relay: Pro Mini lewat adaptor USB-serial, 8 atau 16 MHz",
         "Penguji relay: tekan relay untuk menutupnya, “All off” untuk membuka semuanya",
         "Jalan di Chrome atau Edge di komputer",

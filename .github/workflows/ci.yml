@@ -38,7 +38,7 @@ jobs:
           server=$!
           for _ in $(seq 1 30); do curl -fs http://localhost:3000/ >/dev/null && break; sleep 1; done
           failed=0
-          for path in / /en /login /dashboard /flasher /flasher/build.json /flasher/esp32/manifest.json /flasher/esp32/firmware.bin \
+          for path in / /en /login /dashboard /flasher /flasher/build.json /flasher/esp32/manifest.json /flasher/esp32/firmware.bin /flasher/esp32-demo/manifest.json /flasher/esp32-demo/firmware.bin \
                       /flasher/promini/relay-8mhz.hex /flasher/promini/relay-16mhz.hex /flasher/vendor/esp-web-tools/install-button.js \
                       /flasher/flasher.css /flasher/app.js /flasher/site.js /flasher/messages.js /flasher/avr-flash.js /flasher/relay-tester.js /flasher/provision.js \
                       /fonts/fredoka.woff2 /fonts/nunito.woff2 /brand/nirmala.css /brand/nirmala-logo.svg /brand/nirmala-logo-light.svg /brand/nirmala-logo-dark.svg /icon.svg \
@@ -64,9 +64,14 @@ jobs:
           path: ~/.platformio
           key: pio-esp32-${{ hashFiles('esp32-kiosk/platformio.ini') }}
       - run: pip install platformio
-      - run: pio run -d esp32-kiosk
+      - name: Production kiosk firmware (the default environment)
+        run: pio run -d esp32-kiosk
+      - name: Demo kiosk firmware (the same sources with -DKIOSK_DEMO=1)
+        run: pio run -d esp32-kiosk -e esp32-3248s035-demo
       - name: Cycle / relay logic checks (host simulation of the real UI code)
         run: bash tools/sim/screenshots.sh test
+      - name: The same checks on the demo firmware
+        run: SIM_DEMO=1 bash tools/sim/screenshots.sh test
   promini-relay:
     runs-on: ubuntu-latest
     steps:

@@ -64,7 +64,7 @@
     </section>
 
     <div class="boards">
-      <article class="card board kiosk" aria-labelledby="kiosk-title">
+      <article class="card board kiosk" data-variant="production" aria-labelledby="kiosk-title">
         <header>
           <div>
             <p class="eyebrow">Board 1</p>
@@ -91,6 +91,10 @@
             <span lang="en">Connect the kiosk to this computer with a USB <b>data</b> cable.</span>
           </li>
           <li>
+            <span lang="id">Pilih <b>firmware</b> di bawah: <b>Produksi</b> untuk kios yang melayani pelanggan, <b>Demo</b> hanya untuk memperagakan kios.</span>
+            <span lang="en">Choose the <b>firmware</b> below: <b>Production</b> for a kiosk that serves customers, <b>Demo</b> only for showing the kiosk.</span>
+          </li>
+          <li>
             <span lang="id">Isi <b>pengaturan</b> di bawah, atau biarkan kosong.</span>
             <span lang="en">Fill in the <b>settings</b> below, or leave them empty.</span>
           </li>
@@ -107,6 +111,30 @@
             <span lang="en">Plug the IO3 wire back in.</span>
           </li>
         </ol>
+
+        <fieldset class="variants" id="variant">
+          <legend>Firmware</legend>
+          <label class="variant">
+            <input type="radio" name="variant" value="production" checked>
+            <span class="body">
+              <b><span lang="id">Produksi</span><span lang="en">Production</span><em><span lang="id">disarankan</span><span lang="en">recommended</span></em></b>
+              <span class="desc">
+                <span lang="id">Untuk kios yang melayani pelanggan. Tidak ada fitur demo dan tidak ada pertanyaan member. Pembayaran belum tersedia sampai koneksi ke backend Nirmala ditambahkan.</span>
+                <span lang="en">For a kiosk that serves customers. No demo features and no member question. Payments are not available until the connection to the Nirmala backend is added.</span>
+              </span>
+            </span>
+          </label>
+          <label class="variant">
+            <input type="radio" name="variant" value="demo">
+            <span class="body">
+              <b>Demo</b>
+              <span class="desc">
+                <span lang="id">Untuk memperagakan kios tanpa backend: QRIS contoh dengan tombol “anggap sudah dibayar”, 1 detik = 1 menit, tombol “lompat ke selesai”, dan pertanyaan member dengan kode contoh. Tidak menerima pembaruan OTA. Jangan dipasang di kios pelanggan.</span>
+                <span lang="en">For showing the kiosk without a backend: a sample QRIS with a “mark as paid” button, 1 second = 1 minute, a “skip to finish” button, and the member question with a sample code. It takes no OTA updates. Do not put it on a customer's kiosk.</span>
+              </span>
+            </span>
+          </label>
+        </fieldset>
 
         <form class="settings" id="kiosk-setup" autocomplete="off" novalidate aria-labelledby="settings-title">
           <h3 id="settings-title">
@@ -155,14 +183,22 @@
             <summary><span lang="id">Opsi lain</span><span lang="en">More options</span></summary>
             <div class="fields">
               <label class="wide"><span lang="id">URL manifest pembaruan (OTA)</span><span lang="en">Update (OTA) manifest URL</span><input name="otaurl" type="url" maxlength="159" placeholder="https://your-server.example.com/ota/manifest.json" spellcheck="false"></label>
+              <p class="hint wide demo-only">
+                <span lang="id">Firmware demo tidak memakai ini: ia tidak menerima pembaruan.</span>
+                <span lang="en">The demo firmware ignores this: it takes no updates.</span>
+              </p>
             </div>
           </details>
 
           <label class="reveal"><input type="checkbox" id="reveal"> <span lang="id">Tampilkan kata sandi, secret, dan PIN</span><span lang="en">Show passwords, secrets and PIN</span></label>
         </form>
 
+        <p class="alert warn demo-only" id="demo-note">
+          <span lang="id"><b>Firmware demo dipilih.</b> Tidak ada pembayaran sungguhan: jangan dipasang di kios yang dipakai pelanggan.</span>
+          <span lang="en"><b>Demo firmware selected.</b> There are no real payments: do not put it on a kiosk that customers use.</span>
+        </p>
         <esp-web-install-button manifest="/flasher/esp32/manifest.json">
-          <button class="btn primary lg block" slot="activate" type="button"><span lang="id">Pasang firmware kios</span><span lang="en">Install kiosk firmware</span></button>
+          <button class="btn primary lg block" slot="activate" type="button"><span lang="id">Pasang firmware kios<span class="demo-only"> demo</span></span><span lang="en">Install <span class="demo-only">demo </span>kiosk firmware</span></button>
           <span class="hint" slot="unsupported"><span lang="id">Butuh Chrome atau Edge di komputer.</span><span lang="en">Needs Chrome or Edge on a computer.</span></span>
           <span class="hint" slot="not-allowed"><span lang="id">Buka halaman ini lewat https.</span><span lang="en">Open this page over https.</span></span>
         </esp-web-install-button>

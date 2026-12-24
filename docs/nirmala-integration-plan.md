@@ -39,7 +39,7 @@ The kiosk today is a **polished UI prototype with solid machine-safety logic, bu
 
 | Area | Today | Guide expects |
 |---|---|---|
-| Payment | **No payment code since kiosk 1.5.0** (the fake QRIS and the "Demo: anggap sudah dibayar" button were removed; the program list says "Pembayaran belum tersedia") | Backend creates a QRIS per order (`POST /payments`), kiosk shows `qr_string`, server pushes `START` after the webhook |
+| Payment | **No payment code in the production firmware since kiosk 1.5.0** (the fake QRIS and the "Demo: anggap sudah dibayar" button exist only in the separate demo firmware; the production program list says "Pembayaran belum tersedia") | Backend creates a QRIS per order (`POST /payments`), kiosk shows `qr_string`, server pushes `START` after the webhook |
 | Start after payment | Manual button "Mulai sekarang" | Automatic on `START` (PRD US-2) |
 | Prices, programs, minutes | Hard-coded in `main.cpp` | From `GET /config` (incl. `relay_profile`) |
 | Wash/dry sequence | Placeholder phase tables (`WASH_PHASES`/`DRY_PHASES`) | Real tables, selected by `relay_profile` |
@@ -97,7 +97,7 @@ Already aligned (keep): relay failsafe (the controller drops relays after 3 s), 
 Sizes are rough relative sizes (S = days, M = about a week, L = several weeks), not estimates.
 
 **Phase 0: decisions and cleanup (S).** Settle §4 items 1-5 and 9. Free flash: remove the mock member screens and the demo code; record the flash budget in CI.
-  **Done 2026-12-24 (kiosk 1.5.0):** the member pages, the fake QRIS, both demo buttons and demo mode are deleted from the firmware (not hidden behind a flag), and a simulator test fails if any page shows "demo" or "member". The kiosk has a `payReady()` gate: with no payment backend the program list says "Pembayaran belum tersedia".
+  **Done 2026-12-24 (kiosk 1.5.0):** the member pages, the fake QRIS, both demo buttons and demo mode are no longer in the production firmware. They remain only in a separate demo firmware (compile flag `KIOSK_DEMO`, flashed on purpose from the flasher page, never released over the air). The production binary holds none of their texts, and three checks keep it so: `tests/production_guard.py` on the sources, `build_flasher.py --check` on the committed binaries, and a simulator test that fails if any page shows "demo" or "member". The kiosk has a `payReady()` gate: with no payment backend the program list says "Pembayaran belum tersedia".
 
 **Phase 1: Machine API client foundations (M).**
 - Settings (per the 2026-11-20 spec): `outlet_id`, `set_code`, **two** 64-hex device secrets (washer, dryer), API base URL; fix field sizes; secrets shown once. Signing takes a role and picks its secret.
