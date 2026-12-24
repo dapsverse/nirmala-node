@@ -1,7 +1,7 @@
 # washable - relay controller (Arduino Pro Mini)
 
 Firmware for an **Arduino Pro Mini** (ATmega328P, 8 or 16 MHz, 32 KB flash, 2 KB RAM) that switches 4 relays for the washable kiosk
-(1-2 wash machine, 3-4 dryer) and reads two power meters over RS485. It talks JSON lines to the kiosk ESP32 over the hardware UART and enforces the safety rules itself.
+(the kiosk decides what each relay does and for how long; this board only obeys its commands) and reads two power meters over RS485. It talks JSON lines to the kiosk ESP32 over the hardware UART and enforces the safety rules itself.
 Part of the [washable monorepo](../README.md); protocol: [../docs/relay-protocol.md](../docs/relay-protocol.md).
 
 ## The board
@@ -24,10 +24,10 @@ The Pro Mini normally ships with the old Arduino bootloader (ATmegaBOOT, 57600 b
 
 | Function | Pin | Connected to |
 |---|---|---|
-| Relay 1 (washer power button) | D7 | relay board IN1 |
-| Relay 2 (washer play/pause button) | A0 | IN2 |
-| Relay 3 (dryer power button) | D6 | IN3 |
-| Relay 4 (dryer play/pause button) | A1 | IN4 |
+| Relay 1 | A0 | relay board IN1 |
+| Relay 2 | A1 | IN2 |
+| Relay 3 | D7 | IN3 |
+| Relay 4 | D6 | IN4 |
 | RS485 receive | D8 | RS485 module, data out (to the Pro Mini) |
 | RS485 send | D9 | RS485 module, data in (from the Pro Mini) |
 | UART RX (RXI) | D0 | ESP32 GPIO1 (TX0) |
@@ -41,7 +41,7 @@ The ESP32 console shares these wires, so its serial monitor runs at 57600 as wel
 **Check the pins against your board's silkscreen before connecting loads.**
 
 - A relay closes when its pin is **HIGH** and is open otherwise. Check this on your relay board with the loads disconnected: all four must be open after power-up.
-- For about a second after power-up (while the bootloader waits) the pins float as inputs. If your relay board clicks then, add a 10 k resistor from each input to GND. (On the board in use, A0 and A1 float at about 1.7 V while the chip resets and click their relays; D6 and D7 stay at 0.1 V. That is why the two power buttons are on D7 and D6 and the two play/pause buttons on A0 and A1: a stray click at power-up presses a play button on a machine that is off, never a power button.)
+- For about a second after power-up (while the bootloader waits) the pins float as inputs. If your relay board clicks then, add a 10 k resistor from each input to GND. (Measured on one board while the chip resets: A0 and A1 floated at about 1.7 V and clicked their relays; D6 and D7 stayed at 0.1 V. Wire the loads that must never see a stray click to the channels that stay quiet, here relays 3 and 4, and tell the kiosk which is which.)
 - Use fuses and a hardware emergency stop that does not depend on software.
 - D0/D1 are shared between the ESP32 link and the FTDI header: **unplug the ESP32 TX wire while uploading** to the Pro Mini, and unplug the Pro Mini TX wire (D1) while flashing the ESP32 over USB.
 

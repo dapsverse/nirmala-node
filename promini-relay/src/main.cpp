@@ -2,13 +2,11 @@
  * washable relay controller - Arduino Pro Mini (ATmega328P, 8 or 16 MHz)
  *
  * Talks JSON lines to the kiosk (ESP32) on the hardware UART (D0 RX, D1 TX, RELAY_LINK_BAUD 8N1), drives 4 relays
- * (1+2 = washer, 3+4 = dryer; the roles are decided by the ESP32) and reads two PZEM-014/016 power meters over RS485.
+ * (it knows nothing about what they switch: the ESP32 decides which channel does what, and for how long) and reads two PZEM-014/016 power meters over RS485.
  * Protocol: docs/relay-protocol.md. Logic: src/ctrl_core.h and src/pzem.h (both host-tested).
  *
  * Wiring: ESP32 GPIO1 (TX0) -> D0 (RXI), ESP32 GPIO3 (RX0) <- D1 (TXO), common GND. A 5 V board needs a divider on TXO.
- *         relay 1 = D7 (washer power button), relay 2 = A0 (washer play/pause), relay 3 = D6 (dryer power), relay 4 = A1 (dryer play/pause)
- *         (HIGH closes the relay). The power buttons are on D7/D6 because A0/A1 float high while the chip resets: a click there only
- *         presses a play button, never a power button.
+ *         relay 1 = A0, relay 2 = A1, relay 3 = D7, relay 4 = D6 (HIGH closes the relay)
  *         RS485 module: D8 receives, D9 sends; the module switches direction by itself.
  *
  * Watchdog: if loop() stops for 2 s, the watchdog interrupt switches the relays off and restarts the firmware by jumping to
@@ -22,10 +20,10 @@
 #include <avr/wdt.h>
 #include "ctrl_core.h"
 
-#define FW_VERSION          "0.4.0"
+#define FW_VERSION          "0.4.1"
 
 // Relay outputs, relay 1..4. A HIGH pin closes the relay.
-static const uint8_t RELAY_PIN[CTRL_RELAYS] = { 7, A0, 6, A1 };
+static const uint8_t RELAY_PIN[CTRL_RELAYS] = { A0, A1, 7, 6 };
 
 // RS485 to the meters on D8 (RX) / D9 (TX), the two pins AltSoftSerial works on (it uses Timer1). Unlike SoftwareSerial it
 // does not keep interrupts off for a whole byte, so nothing is lost on the 57600 baud link to the kiosk meanwhile.

@@ -504,15 +504,18 @@ static int jobRemainSec(int k, uint32_t now) { return (jobs[k].durMs - jobElapse
 static void jobsApplyRelays() { setRelays(jobs[0].st == JS_RUN, jobs[1].st == JS_RUN); }
 
 // ---- the machines' buttons ------------------------------------------------------------------------------------------
-// Each machine has two buttons, wired to two relays that are only ever PRESSED for one second: relay 1 = washer power,
-// relay 2 = washer play/pause, relay 3 = dryer power, relay 4 = dryer play/pause. A cycle is: press power, wait, press play,
+// Each machine has two buttons, wired to two relays that are only ever PRESSED for one second (the channels are named just below). A cycle is: press power, wait, press play,
 // (the machine runs for the program's minutes), press power again. The controller switches each relay off by itself
 // after its 1 s ttl, so a hung kiosk can never leave a button held down.
 #define PULSE_S             1          // how long a button is held (the controller's ttl, in seconds)
 #define PULSE_GUARD_MS      1400UL     // the next press starts this long after the last one began
 #define POWER_TO_PLAY_MS    3000UL     // from the power press to the play press: the machine wakes up
-static inline uint8_t btnPower(int k) { return (uint8_t)(1u << (k * 2)); }
-static inline uint8_t btnPlay(int k)  { return (uint8_t)(2u << (k * 2)); }
+// Which relay channel (1-4) of the controller is wired to which button, per machine (0 = washer, 1 = dryer). The controller knows nothing of
+// this: it only closes the channels the kiosk names for the seconds the kiosk names. Change the wiring here, not in the controller.
+static const uint8_t BTN_POWER_CH[2] = { 3, 4 };
+static const uint8_t BTN_PLAY_CH[2]  = { 1, 2 };
+static inline uint8_t btnPower(int k) { return (uint8_t)(1u << (BTN_POWER_CH[k] - 1)); }
+static inline uint8_t btnPlay(int k)  { return (uint8_t)(1u << (BTN_PLAY_CH[k] - 1)); }
 static bool offPending[2];             // the machine ran its time: its power button still has to be pressed
 static uint32_t pulseBusyUntil = 0;    // one press at a time on the serial line
 
@@ -3192,15 +3195,15 @@ static lv_obj_t *buildRelayTest() {
   lv_label_set_long_mode(rtStatus, LV_LABEL_LONG_DOT);
   lv_obj_set_size(rtStatus, 290, 20);
   lv_obj_set_pos(rtStatus, 16, 96);
-  lv_obj_t *g1 = mkLbl(s, "CUCI  ·  relay 1-2", &f_nunito_14, C_BLUE);                // 120..140
+  lv_obj_t *g1 = mkLbl(s, "Relay 1-2", &f_nunito_14, C_MUTED);                         // 120..140
   lv_obj_set_pos(g1, 16, 120);
-  lv_obj_t *g2 = mkLbl(s, "KERING  ·  relay 3-4", &f_nunito_14, C_ORANGE);
+  lv_obj_t *g2 = mkLbl(s, "Relay 3-4", &f_nunito_14, C_MUTED);
   lv_obj_set_pos(g2, 166, 120);
   for (int i = 0; i < 4; i++) {                                                       // rows 142..278
     int col = i / 2, row = i % 2;
     rtBtn[i] = mkClickBox(s, 15 + col * 150, 142 + row * 72, 140, 64, C_NAVY2, 16, evtRt, (void *)(intptr_t)i);
     char n[12];
-    snprintf(n, sizeof n, "Relay %d", i + 1);
+    snprintf(n, sizeof n, "Relay %d", i + 1);          // (what a relay presses is the kiosk's business: BTN_POWER_CH / BTN_PLAY_CH)
     rtName[i] = mkLbl(rtBtn[i], n, &f_fredoka_20, C_WHITE);
     lv_obj_set_pos(rtName[i], 14, 6);
     rtState[i] = mkLbl(rtBtn[i], "MATI", &f_nunito_14, C_MUTED);

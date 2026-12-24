@@ -1,7 +1,7 @@
 {
-  "kiosk": "1.8.1",
-  "relay": "0.4.0",
-  "sources": "d7b85d3e85d6e2f36a29ba74bbf7fbc3b0331cdd536cc3d0da5e71803a01484f",
-  "built": "2026-12-24T13:24:35Z",
+  "kiosk": "1.8.2",
+  "relay": "0.4.1",
+  "sources": "4bc2526f53e128c2b66719d1ba618b211ba63df860c8e6ab755090af7d6fc673",
+  "built": "2026-12-24T13:45:55Z",
   "repo": "dviviantoro/nirmala-node"
 }

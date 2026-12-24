@@ -219,18 +219,18 @@ static int runTests() {
         && screenWireId(SC_WEB) == 19 && screenWireId(SC_HEALTH) == 20 && screenWireId(SC_ABOUT) == 21);
 #endif
   ctl(7000);
-  check("the washer's power button (relay 1), then its play button (relay 2), are pressed once each", g_press == "12" && jobs[0].step == ST_RUN);
+  check("the washer's power button (relay 3), then its play button (relay 1), are pressed once each", g_press == "31" && jobs[0].step == ST_RUN);
   check("a button is held for one second only: no relay stays closed", g_cmdOn == 0);
   uint32_t r1 = jobRemainSec(0, g_ms);
   rl.up = false; for (int i = 0; i < 100; i++) { g_ms += 100; relayEmuTick(); jobsTick(g_ms); }       // controller lost for 10 s
   uint32_t r2 = jobRemainSec(0, g_ms);
   check("a running cycle keeps counting without the controller (it only needs it at the end)", r2 < r1);
   rl.up = true; ctl(2000);
-  check("and no button is pressed again meanwhile", g_press == "12");
+  check("and no button is pressed again meanwhile", g_press == "31");
   jobs[0].st = JS_FREE; g_press.clear(); rl.up = false; jobStart(0, 0); ctl(5000);
   check("a start waits for the controller, the clock stands still", jobs[0].step == ST_POWER && g_press.empty() && jobRemainSec(0, g_ms) * 1000UL >= dur - 1000);
   rl.up = true; ctl(7000);
-  check("and goes on when it returns", g_press == "12" && jobs[0].step == ST_RUN);
+  check("and goes on when it returns", g_press == "31" && jobs[0].step == ST_RUN);
   jobSave(0, g_ms); uint32_t before = jobRemainSec(0, g_ms);
   jobs[0].st = JS_FREE;
  jobsRestore();
@@ -239,12 +239,12 @@ static int runTests() {
   ctl(3000);
   check("a restored cycle presses no button", g_press.empty());
   svc = 1; jobStart(1, 0); ctl(7000);
-  check("the dryer: power (relay 3), then play (relay 4)", g_press == "34" && jobs[1].step == ST_RUN);
+  check("the dryer: power (relay 4), then play (relay 2)", g_press == "42" && jobs[1].step == ST_RUN);
   g_press.clear();
   jobs[0].startMs = g_ms - dur; ctl(3000);
-  check("the wash ends: its power button (relay 1) is pressed, the dryer keeps running", jobs[0].st == JS_DONE && jobs[1].st == JS_RUN && g_press == "1" && !offPending[0]);
+  check("the wash ends: its power button (relay 3) is pressed, the dryer keeps running", jobs[0].st == JS_DONE && jobs[1].st == JS_RUN && g_press == "3" && !offPending[0]);
   g_press.clear(); jobs[1].startMs = g_ms - jobs[1].durMs; ctl(3000);
-  check("the dryer ends: relay 3, nothing else", jobs[1].st == JS_DONE && g_press == "3" && g_cmdOn == 0);
+  check("the dryer ends: relay 4, nothing else", jobs[1].st == JS_DONE && g_press == "4" && g_cmdOn == 0);
   { Preferences q; q.begin("jobs", true); check("the pending power-off press is not left over", !q.getBool("o0", true) && !q.getBool("o1", true)); }
   { Preferences p; p.begin("jobs", true); check("nothing left to resume", p.getString("j0", "x") == "" && p.getString("j1", "x") == ""); }
 #if KIOSK_DEMO
@@ -345,7 +345,7 @@ static int runTests() {
   step(2000);
   check("the cycle waits for the countdown of the success page", jobs[0].st == JS_FREE);
   check("the START command begins the wash", until([]() { return jobs[0].st == JS_RUN; }, 8000));
-  check("for 45 minutes, with the washer's two buttons pressed", jobs[0].durMs == 45UL * 60000 && (step(6000), g_press == "12"));
+  check("for 45 minutes, with the washer's two buttons pressed", jobs[0].durMs == 45UL * 60000 && (step(6000), g_press == "31"));
   check("it carries the id of the command, and the program's name", !strcmp(jobs[0].cmdId, backend.pays[0].cmdId.c_str()) && !strcmp(jobs[0].name, "Reguler"));
   check("the progress page follows the success page", until([]() { return curScr == SC_RUN; }, 4000));
   step(3000);
@@ -365,7 +365,7 @@ static int runTests() {
     check("a command from the cashier begins the dryer within a poll", until([]() { return jobs[1].st == JS_RUN; }, 8000));
     step(400);
     step(6000);
-    check("with the dryer's two buttons pressed, for the minutes of the command", jobs[1].durMs == 45UL * 60000 && g_press == "34" && !strcmp(jobs[1].name, "Standar"));
+    check("with the dryer's two buttons pressed, for the minutes of the command", jobs[1].durMs == 45UL * 60000 && g_press == "42" && !strcmp(jobs[1].name, "Standar"));
     step(3000);
     check("and the backend is told", backend.cmd(id)->status == "started" && eventSeen("cycle_started", "dryer"));
     auto &c2 = backend.cashierStart(1, "pd-hangat", 30);                // a second command for a machine that runs
