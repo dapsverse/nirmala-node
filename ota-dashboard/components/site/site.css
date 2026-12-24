@@ -2,7 +2,7 @@
 
 /* hero */
 .hero-bg { background: radial-gradient(900px 440px at 82% -4%, color-mix(in srgb, var(--brand) 22%, transparent), transparent 70%); }
-.hero { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr); gap: clamp(28px, 5vw, 64px); align-items: center; padding-block: clamp(40px, 7vw, 92px) clamp(36px, 6vw, 76px); }
+.hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: clamp(28px, 5vw, 64px); align-items: center; padding-block: clamp(40px, 7vw, 92px) clamp(36px, 6vw, 76px); }
 .eyebrow { color: var(--accent); font: 600 13px var(--display); letter-spacing: .16em; text-transform: uppercase; }
 h1.title { margin-top: 10px; font-size: clamp(48px, 8.6vw, 88px); line-height: 1; letter-spacing: -.012em; }
 h1.title em { display: block; font-style: normal; color: var(--accent); }
@@ -12,14 +12,17 @@ h1.title em { display: block; font-style: normal; color: var(--accent); }
 .more:hover { text-decoration: underline; text-underline-offset: 4px; }
 .note { margin-top: 16px; max-width: 40em; color: var(--muted); font-size: 14.5px; }
 
-/* the kiosk in its frame: the screen is dark whatever the page is */
+/* the kiosk in its frame: the screen is dark whatever the page is. The screen keeps the real shape of the kiosk, 320 x 480 (2 : 3): height auto, because
+   the height attribute of the <img> would otherwise stretch it to 480 px tall. */
 .phone { padding: 7px; border-radius: 28px; background: #04202b; box-shadow: 0 26px 50px -22px rgb(10 46 62 / .55), inset 0 0 0 1.5px #2a6272; }
-.phone img { display: block; width: 100%; border-radius: 21px; }
-.phones { position: relative; display: grid; place-items: center; height: clamp(340px, 50vw, 500px); }
-.phones .phone { position: absolute; width: clamp(150px, 22vw, 232px); }
-.phones .c { z-index: 2; }
-.phones .l { transform: translate(-64%, 7%) rotate(-7deg); }
-.phones .r { transform: translate(64%, 7%) rotate(7deg); }
+.phone img { display: block; width: 100%; height: auto; aspect-ratio: 320 / 480; border-radius: 21px; }
+/* Three kiosks side by side, each screen in full and in its real shape (2 : 3), only slightly overlapping. The box sizes them (container query units, 33cqw and 37cqw), not the screen,
+   so the three always fit their column. The first width of each pair is for browsers without container queries. */
+.phones { container-type: inline-size; position: relative; display: grid; place-items: center; width: min(100%, 560px); margin-inline: auto; aspect-ratio: 1.55; }
+.phones .phone { position: absolute; width: clamp(130px, 19vw, 184px); width: 33cqw; }
+.phones .c { z-index: 2; width: clamp(150px, 21vw, 204px); width: 37cqw; }
+.phones .l { transform: translate(-94%, 6%) rotate(-6deg); }
+.phones .r { transform: translate(94%, 6%) rotate(6deg); }
 
 /* sections */
 .block { padding-block: clamp(40px, 7vw, 84px); }
@@ -69,6 +72,6 @@ h2 { font-size: clamp(30px, 4.4vw, 44px); }
 @media (max-width: 560px) {
   .phones .l, .phones .r { display: none; }
   .phones .c { width: 196px; }
-  .phones { height: 380px; }
+  .phones { aspect-ratio: auto; height: 330px; }
   .cta .btn.lg { flex: 1 1 auto; }
 }

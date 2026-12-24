@@ -38,7 +38,7 @@ One Vercel app (`ota-dashboard/`) serves everything people use:
 
 | Address | What |
 |---|---|
-| <https://nirmala-node.vercel.app/> and `/en` | Landing page of Nirmala node: Bahasa Indonesia at `/` (the default) and English at `/en`. Every page has the same top bar with an ID / EN switch that remembers your choice |
+| <https://nirmala-node.vercel.app/> and `/en` | Landing page of Nirmala node: Bahasa Indonesia at `/` (the default) and English at `/en`. Every page has the same top bar with a light / dark button and an ID / EN switch, and both remember your choice |
 | `/flasher` | **Firmware flasher and relay tester**: writes both boards over USB, no login |
 | `/login` | Admin login. `/login?demo=1` opens the dashboard on sample data, with nothing sent to a server |
 | `/dashboard` | OTA dashboard: nodes, releases, device view, code editor, activity |

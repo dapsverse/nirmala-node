@@ -7,6 +7,7 @@ import { ApiError, api, downloadFile, type FileEntry, type JobInfo, type Release
 import { errorText } from "@/lib/errors";
 import { fmtBytes } from "@/lib/format";
 import { useLang } from "@/lib/i18n";
+import { useTheme } from "@/lib/useTheme";
 import { JobLog } from "./JobLog";
 
 loader.config({ paths: { vs: "https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min/vs" } });
@@ -24,22 +25,10 @@ interface OpenFile {
   base: string | null; // pristine copy from the repo
 }
 
-function useDark(): boolean {
-  const [dark, setDark] = useState(false);
-  useEffect(() => {
-    const mq = window.matchMedia("(prefers-color-scheme: dark)");
-    const set = () => setDark(mq.matches);
-    set();
-    mq.addEventListener("change", set);
-    return () => mq.removeEventListener("change", set);
-  }, []);
-  return dark;
-}
-
 export function StudioPanel(props: { token: string; releases: Release[]; onReleased: () => void; onUnauthorized: () => void; onStudioChanged: () => void }) {
   const { token, releases, onReleased, onUnauthorized, onStudioChanged } = props;
   const { t } = useLang();
-  const dark = useDark();
+  const dark = useTheme() === "dark";                         // the editor follows the light / dark button of the top bar
   const [files, setFiles] = useState<FileEntry[]>([]);
   const [open, setOpen] = useState<OpenFile | null>(null);
   const [diff, setDiff] = useState(false);

@@ -9,8 +9,9 @@
   <meta name="description" content="Pasang firmware kios dan pengendali relay Nirmala lewat USB dari browser, isi pengaturan kios, dan uji relay.">
   <title data-id="Flasher &amp; tester · Nirmala node" data-en="Flasher &amp; tester · Nirmala node">Flasher &amp; tester · Nirmala node</title>
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
-  <!-- The language, before the first paint: the same choice (and key) as the rest of the site. Indonesian is the default. -->
+  <!-- The language and the light / dark theme, before the first paint: the same choices (and keys) as the rest of the site. Indonesian is the default; with no theme chosen the page follows the device. -->
   <script>try { document.documentElement.lang = localStorage.getItem("nirmala-lang") === "en" ? "en" : "id"; } catch (e) {}</script>
+  <script>try{var t=localStorage.getItem("nirmala-theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}</script>
   <!-- Every link on this page is absolute (/flasher/...): the site serves it at /flasher as well as /flasher/. -->
   <link rel="stylesheet" href="/brand/nirmala.css">
   <link rel="stylesheet" href="/flasher/flasher.css">
@@ -20,21 +21,27 @@
 <body>
   <a class="skip" href="#main"><span lang="id">Lewati ke konten</span><span lang="en">Skip to the content</span></a>
 
-  <!-- The top bar: the same as on every other page (components/site/SiteNav.tsx), styled by /brand/nirmala.css. site.js does the language switch. -->
+  <!-- The top bar: the same as on every other page (components/site/SiteNav.tsx), styled by /brand/nirmala.css. site.js does the language switch and the light / dark button. -->
   <header class="nv">
     <div class="nv-in">
       <a class="nv-brand" href="/" data-home data-aria-id="Nirmala node, beranda" data-aria-en="Nirmala node, home" aria-label="Nirmala node, beranda">
-        <img src="/brand/nirmala-logo.svg" width="143" height="30" alt="Nirmala">
+        <img class="on-light" src="/brand/nirmala-logo-light.svg" width="143" height="30" alt="Nirmala">
+        <img class="on-dark" src="/brand/nirmala-logo-dark.svg" width="143" height="30" alt="Nirmala">
         <span>node</span>
       </a>
       <nav class="nv-links" data-aria-id="Menu utama" data-aria-en="Main menu" aria-label="Menu utama">
-        <a class="nv-home" href="/" data-home><span lang="id">Beranda</span><span lang="en">Home</span></a>
         <a href="/flasher" aria-current="page">Flasher</a>
         <a href="/login" id="admin-link">Admin</a>
       </nav>
-      <div class="nv-lang" role="group" data-aria-id="Bahasa" data-aria-en="Language" aria-label="Bahasa">
-        <button type="button" data-lang="id" aria-current="true">ID</button>
-        <button type="button" data-lang="en">EN</button>
+      <div class="nv-tools">
+        <button class="nv-theme" type="button" aria-label="Ganti ke mode gelap" title="Ganti ke mode gelap">
+          <svg class="on-light" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5a8.5 8.5 0 1 0 10.7 10.7z"/></svg>
+          <svg class="on-dark" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.9 19.1l1.6-1.6M17.5 6.5l1.6-1.6"/></svg>
+        </button>
+        <div class="nv-lang" role="group" data-aria-id="Bahasa" data-aria-en="Language" aria-label="Bahasa">
+          <button type="button" data-lang="id" aria-current="true">ID</button>
+          <button type="button" data-lang="en">EN</button>
+        </div>
       </div>
     </div>
   </header>

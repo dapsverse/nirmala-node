@@ -1,5 +1,6 @@
 /* Nirmala node: the look that every page shares (landing, flasher, login, dashboard): colours, type, the top bar, buttons, fields, cards.
-   Light and dark follow the device's setting. Each page adds its own small stylesheet on top of this one.
+   Light and dark follow the device's setting until someone presses the theme button in the top bar; the choice is then <html data-theme="light|dark"> (lib/theme.ts, public/flasher/site.js).
+   Each page adds its own small stylesheet on top of this one.
    The two fonts are copied from node_modules into /fonts by ota-dashboard/scripts/prepare-flasher.mjs. */
 @font-face { font-family: Fredoka; src: url(/fonts/fredoka.woff2) format("woff2"); font-weight: 300 700; font-display: swap; }
 @font-face { font-family: Nunito; src: url(/fonts/nunito.woff2) format("woff2"); font-weight: 200 1000; font-display: swap; }
@@ -19,8 +20,9 @@
   --body: Nunito, "Segoe UI", system-ui, sans-serif;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
+/* The dark colours, for a dark device (unless light was chosen) and for dark chosen with the button: the same list twice, once for each case. */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --bg: #071f2a; --surface: #0c2f40; --surface-2: #123f55; --border: #24556a;
     --text: #eaf6f7; --muted: #9cbdc7;
     --accent: #5ce0d4; --accent-text: #0a2e3e; --accent-bg: rgb(92 224 212 / .12);
@@ -29,6 +31,26 @@
     --ok: #5fd68f; --ok-bg: #0f3a2b; --warn: #f1c05b; --warn-bg: #3b2f10; --bad: #ff8d85; --bad-bg: #44201f;
     --bar: #5ce0d4; --scroll-shadow: rgb(0 0 0 / .6); --shadow: 0 18px 40px -24px rgb(0 0 0 / .8);
   }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #071f2a; --surface: #0c2f40; --surface-2: #123f55; --border: #24556a;
+  --text: #eaf6f7; --muted: #9cbdc7;
+  --accent: #5ce0d4; --accent-text: #0a2e3e; --accent-bg: rgb(92 224 212 / .12);
+  --brand-hover: #7ff0e5;
+  --kiosk: #5ce0d4; --driver: #ffc857; --cloud: #3bdb7f;
+  --ok: #5fd68f; --ok-bg: #0f3a2b; --warn: #f1c05b; --warn-bg: #3b2f10; --bad: #ff8d85; --bad-bg: #44201f;
+  --bar: #5ce0d4; --scroll-shadow: rgb(0 0 0 / .6); --shadow: 0 18px 40px -24px rgb(0 0 0 / .8);
+}
+:root[data-theme="light"] { color-scheme: light; }
+
+/* Two versions of one thing, one for each theme (the icons of the theme button, the page pictures of the landing page): the one that does not fit the shown theme is hidden. */
+:root .on-dark { display: none; }
+:root[data-theme="dark"] .on-light { display: none; }
+:root[data-theme="dark"] .on-dark { display: block; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .on-light { display: none; }
+  :root:not([data-theme="light"]) .on-dark { display: block; }
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -50,16 +72,20 @@ b, strong { font-weight: 800; }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } *, *::before { animation: none !important; transition: none !important; } }
 @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
 
-/* ---- the top bar: the same on every page (markup: components/site/SiteNav.tsx, and public/flasher/index.html) ---- */
+/* ---- the top bar: the same on every page: logo (the link home), Flasher, Admin, the theme button, the ID | EN switch (markup: components/site/SiteNav.tsx, and public/flasher/index.html) ---- */
 .nv { position: sticky; top: 0; z-index: 50; height: var(--nv-h); background: color-mix(in srgb, var(--bg) 88%, transparent); border-bottom: 1px solid var(--border); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
 .nv-in { display: flex; align-items: center; gap: 6px 18px; height: 100%; width: min(var(--wrap), 100% - 40px); margin-inline: auto; }
-.nv-brand { display: flex; align-items: center; gap: 10px; margin-right: auto; text-decoration: none; border-radius: 10px; }
-.nv-brand img { display: block; height: 30px; width: auto; }
+.nv-brand { display: flex; flex: none; align-items: center; gap: 10px; margin-right: auto; text-decoration: none; border-radius: 10px; }       /* flex: none: the logo is never squeezed, the rest of the bar gives way (rules for narrow screens below) */
+.nv-brand img { display: block; height: 30px; width: auto; max-width: none; }
 .nv-brand span { padding-top: 7px; color: var(--muted); font: 500 12px var(--display); letter-spacing: .18em; text-transform: uppercase; }
 .nv-links { display: flex; gap: 2px; }
 .nv-links a { padding: 7px 14px; border-radius: 999px; color: var(--muted); font-weight: 700; text-decoration: none; }
 .nv-links a:hover { color: var(--text); background: var(--surface-2); }
 .nv-links a[aria-current="page"] { color: var(--text); background: var(--accent-bg); }
+.nv-tools { display: flex; align-items: center; gap: 10px; }
+.nv-theme { appearance: none; display: grid; place-items: center; flex: none; width: 32px; height: 32px; padding: 0; border: 1px solid var(--border); border-radius: 50%; background: none; color: var(--muted); cursor: pointer; }
+.nv-theme:hover { color: var(--text); background: var(--surface-2); }
+.nv-theme svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .nv-lang { display: inline-flex; padding: 2px; border: 1px solid var(--border); border-radius: 999px; }
 .nv-lang :is(a, button) { appearance: none; padding: 4px 11px; border: 0; border-radius: 999px; background: none; color: var(--muted); font: 600 12px/1.5 var(--display); letter-spacing: .08em; text-decoration: none; cursor: pointer; }
 .nv-lang :is(a, button):hover { color: var(--text); }
@@ -68,7 +94,17 @@ b, strong { font-weight: 800; }
   .nv-brand span { display: none; }
   .nv-links a { padding-inline: 10px; }
 }
-@media (max-width: 440px) { .nv-links .nv-home { display: none; } .nv-in { gap: 4px 10px; } }       /* the logo is the home link too */
+/* Phones: a tighter bar, so that the logo keeps its shape. Under 421 px there is no room for the word "nirmala" next to the buttons: only the drop is shown (the picture is cut to it). */
+@media (max-width: 520px) {
+  .nv-in { gap: 6px; }
+  .nv-brand img { height: 24px; }
+  .nv-links a { padding: 6px 8px; font-size: 15px; }
+  .nv-tools { gap: 6px; }
+  .nv-theme { width: 30px; height: 30px; }
+  .nv-lang :is(a, button) { padding-inline: 8px; }
+}
+@media (max-width: 420px) { .nv-brand img { width: 21px; height: 28px; object-fit: cover; object-position: left center; } }
+@media (max-width: 340px) { .nv-links a { padding-inline: 5px; } }
 
 /* ---- buttons ---- */
 .btn {

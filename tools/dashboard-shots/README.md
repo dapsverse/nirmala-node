@@ -26,7 +26,7 @@ Needs: Node 22.13+, the `ota-server` toolchains (PlatformIO and emsdk, see `ota-
 
 ## Landing page screenshots
 
-The website's landing page shows the flasher and the dashboard, once for each language and colour scheme (`ota-dashboard/public/site/shot-{flasher,dashboard}-{id,en}-{light,dark}.webp`, eight files; the landing page picks the one that matches the visitor). After a visible change to either page, start the site and retake them:
+The website's landing page shows the flasher and the dashboard, once for each language and colour scheme (`ota-dashboard/public/site/shot-{flasher,dashboard}-{id,en}-{light,dark}.webp`, eight files; the landing page shows the one that fits the theme on screen: the visitor's light / dark button, else the device's setting). After a visible change to either page, start the site and retake them:
 
 ```bash
 cd ota-dashboard && npm run dev                              # in one terminal

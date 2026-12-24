@@ -294,8 +294,8 @@ async function pass(name) {
   await shot(page, dir, "19-preview-payment");
   await scene("Wash running");
   await shot(page, dir, "20-preview-running");
-  await page.getByRole("button", { name: "English" }).click();
-  await page.getByRole("button", { name: "Light" }).click();
+  await page.getByRole("button", { name: "English", exact: true }).click();
+  await page.getByRole("button", { name: "Light", exact: true }).click();     // exact: the top bar's theme button is named "Switch to light mode" on a dark page
   await waitCanvas(page);
   await scene("Service list");
   await shot(page, dir, "21-preview-english-light");

@@ -3,7 +3,7 @@
   {
    "id": "01-login",
    "title": "Sign-in page",
-   "spec": "The site's shared top bar (Nirmala drop logo with 'node', the links Home, Flasher and Admin with Admin marked as the current page, and an ID | EN switch with EN selected) above a centred card: the heading 'Admin login' with the subtitle 'Firmware releases and fleet health for the laundry kiosks.', a password field labelled 'Admin password', a (disabled, because the field is empty) 'Sign in' button, a 'Try the demo (sample data)' button with a short explanation, and a small line 'Server: ota.example.com'. No error message."
+   "spec": "The site's shared top bar (Nirmala drop logo with 'node', the links Flasher and Admin with Admin marked as the current page, a round light / dark theme button, and an ID | EN switch with EN selected) above a centred card: the heading 'Admin login' with the subtitle 'Firmware releases and fleet health for the laundry kiosks.', a password field labelled 'Admin password', a (disabled, because the field is empty) 'Sign in' button, a 'Try the demo (sample data)' button with a short explanation, and a small line 'Server: ota.example.com'. No error message."
   },
   {
    "id": "02-login-error",

@@ -6,15 +6,18 @@ import type { Lang } from "@/lib/lang";
 const PART = ["kiosk", "driver", "cloud"] as const;
 const REPO = "https://github.com/dviviantoro/nirmala-node";
 
-/** Pictures of a page of this site: one for each colour scheme and each language (made by tools/dashboard-shots/site-shots.mjs). */
+/** Pictures of a page of this site: one for each theme and each language (made by tools/dashboard-shots/site-shots.mjs).
+ *  Both themes are in the page and CSS (on-light / on-dark, public/brand/nirmala.css) shows the one that fits the shown theme, so the light / dark button changes them at once.
+ *  The one that is hidden is never downloaded (loading="lazy"). */
 function Shot({ name, lang, alt, width, height }: { name: string; lang: Lang; alt: string; width: number; height: number }) {
+  const picture = (theme: "light" | "dark") => (
+    <img className={`on-${theme}`} src={`/site/shot-${name}-${lang}-${theme}.webp`} width={width} height={height} alt={alt} loading="lazy" decoding="async" />
+  );
   return (
     <figure className="shot">
       <div className="chrome" aria-hidden="true"><i /><i /><i /></div>
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcSet={`/site/shot-${name}-${lang}-dark.webp`} />
-        <img src={`/site/shot-${name}-${lang}-light.webp`} width={width} height={height} alt={alt} loading="lazy" decoding="async" />
-      </picture>
+      {picture("light")}
+      {picture("dark")}
     </figure>
   );
 }
