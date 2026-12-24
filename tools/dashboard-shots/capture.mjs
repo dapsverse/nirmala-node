@@ -78,7 +78,8 @@ async function shot(page, dir, name, { full = true } = {}) {
   log(`${path.basename(dir)}/${name}`);
 }
 
-async function waitMonaco(page, needle = "washable") {
+// (the editor opens main.cpp first; its header comment names the kiosk)
+async function waitMonaco(page, needle = "Nirmala") {
   await page.waitForFunction((n) => document.querySelector(".view-lines")?.textContent?.includes(n), needle, { timeout: 60000 });
 }
 

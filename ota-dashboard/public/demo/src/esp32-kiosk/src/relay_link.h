@@ -30,6 +30,15 @@ struct RelayLink {
 };
 extern RelayLink rl;
 
+// ---- power meters (two PZEM-014/016 on the controller's RS485 line)
+struct RlMeter {
+  bool live;                              // the meter answers the controller; the values below are only valid then
+  uint16_t decivolts;                     // 0.1 V
+  uint32_t milliamps, deciwatts;          // 0.001 A, 0.1 W
+  uint32_t wattHours;                     // total counted by the meter
+};
+extern RlMeter rlMeters[2];               // [0] washer, [1] dryer, as last reported
+
 // ---- health check (both directions): ESP32 pings the controller, the controller pings the ESP32, then the controller reports counters/sensors
 enum RlHealthState : uint8_t { RH_IDLE, RH_PING, RH_SELFTEST, RH_QUERY, RH_DONE };
 struct RlHealth {
@@ -52,6 +61,11 @@ inline bool rlHealthBusy() { return rh.state != RH_IDLE && rh.state != RH_DONE; 
 void rlBegin(const char *machineId, const char *fwVersion);
 void rlTick(uint32_t nowMs);                        // call every loop() iteration
 void rlSetDebugHandler(void (*cb)(char));           // called for lines like "#x"
+// settings sent by the web flasher over the same serial port (provision.h): the handler gets each "cfg" frame's JSON
+void rlSetConfigHandler(void (*cb)(const char *json));
+void rlSendJson(const char *json);                 // frame it (CRC) and send it
 bool rlRelay(uint8_t onMask, uint8_t offMask, uint16_t ttlSec);   // switch channels (bit0 = ch1); ttl is required for on
 bool rlAllOff();
 bool rlStatus();
+void rlMeterAsk(uint8_t n);               // 1 washer, 2 dryer: the answer updates rlMeters[n - 1]
+bool rlMeterAddr(uint8_t n);              // give the ONLY meter connected the washer's (1) or dryer's (2) address

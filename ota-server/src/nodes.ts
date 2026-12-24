@@ -25,6 +25,7 @@ const RESET_REASONS: Record<number, string> = {
 const BAD_RESETS = new Set([4, 5, 6, 7, 9]);
 
 // main.cpp enum Scr
+// The number a kiosk sends is stable across versions. Numbers 12 to 16 (the membership pages) come only from firmware before 1.5.0.
 const SCREENS = ["idle", "service", "cycle", "pay", "success", "running", "done", "pin", "settings", "wifi", "edit", "ota", "member", "phone", "check", "otp", "member home", "relay test", "info", "web", "health", "about"];
 // ota.h enum OtaState
 const OTA_STATES = ["disabled", "idle", "checking", "update available", "downloading", "verifying", "error"];

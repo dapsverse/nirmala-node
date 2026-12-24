@@ -2,8 +2,9 @@
 //   sim.js          the compiled kiosk preview (WebAssembly in one file), from the server's last "Build preview" (ota-server/data/preview/current)
 //   src/<path>      the firmware sources the demo's Code tab opens (same relative paths as the real workspace)
 // Run it after changing the kiosk firmware or rebuilding the preview, and commit the result (Vercel builds from this folder only).
+// Compile the preview with FW_VERSION 1.1.0 (tools/dashboard-shots/run.sh does), so that its About page matches the demo story below.
 //   node scripts/sync-demo.mjs [path/to/sim.js]
-import { copyFileSync, existsSync, mkdirSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -22,4 +23,8 @@ for (const f of FILES) {
   mkdirSync(path.dirname(path.join(out, "src", f)), { recursive: true });
   copyFileSync(path.join(root, f), path.join(out, "src", f));
 }
+// The demo tells its own story (lib/demo.ts): the fleet runs 1.1.0 and 1.2.0, the editor's working copy starts at 1.1.0 and is bumped to 1.3.0.
+// So the demo's copy of version.h keeps the story's number, whatever the repo's version is now (the preview must be compiled from the same number).
+const versionH = path.join(out, "src", "esp32-kiosk/src/version.h");
+writeFileSync(versionH, readFileSync(versionH, "utf8").replace(/(#define\s+FW_VERSION\s+")[^"]*(")/, "$11.1.0$2"));
 console.log(`demo files refreshed in ${out}`);

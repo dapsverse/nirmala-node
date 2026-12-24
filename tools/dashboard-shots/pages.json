@@ -138,6 +138,10 @@
    "expect": "dry programmes (Hangat / Standar / Kering total)"
   },
   {
+   "name": "Wash options, no payment",
+   "expect": "wash programmes dimmed, with the warning \"Pembayaran belum tersedia\" (the kiosk is not connected to the payment backend)"
+  },
+  {
    "name": "Payment (QRIS)",
    "expect": "QR code to pay, amount, countdown"
   },
@@ -160,26 +164,6 @@
   {
    "name": "Idle, both running",
    "expect": "idle page with indicators that both machines are running"
-  },
-  {
-   "name": "Member sign-in",
-   "expect": "ask whether the customer is a member"
-  },
-  {
-   "name": "Member phone",
-   "expect": "phone number entry keypad with the digits 81234567890"
-  },
-  {
-   "name": "Member check",
-   "expect": "checking the number / sending a code"
-  },
-  {
-   "name": "Member code",
-   "expect": "OTP code entry"
-  },
-  {
-   "name": "Member home",
-   "expect": "member home with points"
   },
   {
    "name": "Admin PIN",

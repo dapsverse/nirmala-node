@@ -108,7 +108,7 @@ test('collect: the same limits as the kiosk, counted in bytes', () => {
   assert.ok(collect({ otaurl: 'http://example.com/manifest.json' }).errors.otaurl);
   assert.ok(collect({ pin: '12345' }).errors.pin);
   assert.ok(collect({ pin: '12345a' }).errors.pin);
-  assert.ok(collect({ demo: '3' }).errors.demo);
+  assert.deepEqual(collect({ demo: '1' }), { settings: [], errors: {} }, 'there is no demo setting any more');
   assert.ok(collect({ ssid: 'a\nb' }).errors.ssid);
   assert.deepEqual(collect({ owner: 'a\nb', apikey: 'x', bright: '5' }), { settings: [], errors: {} }, 'settings the page does not ask for are ignored');
 });
@@ -185,13 +185,13 @@ Kering ${FAKE.secd} Copy secret`;
 test('a new kiosk takes every setting, restarting first if it is not running', async (t) => {
   const values = {
     ssid: 'Warung "WiFi" \\ 2', pass: 'p@ss=word {"t":"cfg"}*1A2B', ...FAKE, otaurl: `https://ota.example.com/${'p'.repeat(135)}`,
-    pin: '482915', demo: '0',
+    pin: '482915',
   };
   const { kiosk, result, settings, steps } = await run(t, { stuck: true, bootMs: 200 }, values);
   assert.equal(values.otaurl.length, 159);                        // the longest value: the longest frame
   assert.deepEqual(await result, { fw: FW, wifi: 'ok', cred: 15, ownPin: true });
   assert.deepEqual(kiosk.saved, Object.fromEntries(settings));
-  assert.deepEqual(Object.keys(kiosk.saved).sort(), ['demo', 'mid', 'otaurl', 'outlet', 'pass', 'pin', 'secd', 'secw', 'setcode', 'ssid']);
+  assert.deepEqual(Object.keys(kiosk.saved).sort(), ['mid', 'otaurl', 'outlet', 'pass', 'pin', 'secd', 'secw', 'setcode', 'ssid']);
   assert.equal(kiosk.saved.mid, 'AB12');
   assert.equal(kiosk.restarts, 1);
   assert.ok(steps.length >= 3);
@@ -241,7 +241,7 @@ test('five wrong PINs lock it, even for the right one', async (t) => {
 });
 
 test('all or nothing: one refused value and nothing is saved', async (t) => {
-  const refused = [['otaurl', 'http://plain.example.com/'], ['mid', ''], ['pin', '12'], ['bright', '101'], ['lang', '2'], ['nope', 'x'], ['ssid', 'x'.repeat(33)], ['owner', 'a\u0001b'],
+  const refused = [['otaurl', 'http://plain.example.com/'], ['mid', ''], ['pin', '12'], ['bright', '101'], ['lang', '2'], ['nope', 'x'], ['demo', '0'], ['ssid', 'x'.repeat(33)], ['owner', 'a\u0001b'],
     ['setcode', 'ab'], ['setcode', 'SET 7KQ2'], ['setcode', 'SET-'.padEnd(16, 'A')], ['outlet', FAKE.outlet.replaceAll('-', '')], ['outlet', FAKE.outlet.replace('4', 'x')],
     ['outlet', `${FAKE.outlet}0`], ['secw', FAKE.secw.slice(1)], ['secd', `${FAKE.secd}0`], ['secd', FAKE.secd.replace('a', 'g')], ['secw', '']];
   for (const bad of refused) {

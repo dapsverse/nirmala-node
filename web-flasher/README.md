@@ -17,7 +17,7 @@ The kiosk card has a short form for what is hard to type on the touch screen, so
   **Copy the whole credentials box and paste it into any of the four fields**: the page sorts the values out by what they look like and by the words *Cuci* / *Kering*, and says what it filled in. A single value is an ordinary paste.
 - **Wi-Fi**: network name and password.
 - **Kiosk admin PIN**: 6 digits; a new kiosk uses `123456`. It opens Settings on the kiosk's screen and its PC web form.
-- **More options** (closed until opened, or until something in it is wrong): the update (OTA) manifest URL, and demo mode.
+- **More options** (closed until opened, or until something in it is wrong): the update (OTA) manifest URL.
 
 The kiosk still takes more over this cable (owner, API URL and key, language, theme, brightness: see `RULES` in [esp32-kiosk/src/provision.h](../esp32-kiosk/src/provision.h)), but the page does not ask for them: the Machine API replaces the old owner ID and API key, and the rest is quick to set on the kiosk itself.
 

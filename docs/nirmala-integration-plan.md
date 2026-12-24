@@ -39,7 +39,7 @@ The kiosk today is a **polished UI prototype with solid machine-safety logic, bu
 
 | Area | Today | Guide expects |
 |---|---|---|
-| Payment | Fixed (fake) QRIS payload; "paid" is the button "Demo: anggap sudah dibayar" | Backend creates a QRIS per order (`POST /payments`), kiosk shows `qr_string`, server pushes `START` after the webhook |
+| Payment | **No payment code since kiosk 1.5.0** (the fake QRIS and the "Demo: anggap sudah dibayar" button were removed; the program list says "Pembayaran belum tersedia") | Backend creates a QRIS per order (`POST /payments`), kiosk shows `qr_string`, server pushes `START` after the webhook |
 | Start after payment | Manual button "Mulai sekarang" | Automatic on `START` (PRD US-2) |
 | Prices, programs, minutes | Hard-coded in `main.cpp` | From `GET /config` (incl. `relay_profile`) |
 | Wash/dry sequence | Placeholder phase tables (`WASH_PHASES`/`DRY_PHASES`) | Real tables, selected by `relay_profile` |
@@ -48,7 +48,7 @@ The kiosk today is a **polished UI prototype with solid machine-safety logic, bu
 | Door check | Text only ("pastikan pintu tertutup"); no sensor input | Door sensor checked **before** QRIS is created; `DOOR_OPEN` ACK; `door_opened/closed` events |
 | Events | Cycles are not logged | `cycle_started/done/aborted`, `fault`, `boot` ... persisted in flash, sent in order with `seq` |
 | States | idle/running + OTA/health screens | `idle`, `awaiting_payment`, `running`, `error`, `locked`; `LOCK/UNLOCK/STOP/REBOOT/ROTATE_SECRET` |
-| Member / OTP / coupons | Mock screens in the firmware (fixed code 123456) | **Not in v1 kiosk** (guide §11, Open Question 7) |
+| Member / OTP / coupons | **Removed in kiosk 1.5.0**: every customer is a guest | **Not in v1 kiosk** (guide §11, Open Question 7) |
 | Screen | ST7796, **320x480 portrait** | Guide assumes **768x450** (Open Question 12, listed as an assumption) |
 | OTA | `manifest.json`, HTTPS + CA bundle, SHA-256, install window 01:00-05:00, idle gate, rollback guard, per-node targeting; **unsigned** | `GET /firmware/latest?current=`, idle only, SHA-256 before switching slot, rollback; signing / staged rollout / hosting are "TBD" |
 
@@ -56,7 +56,7 @@ Already aligned (keep): relay failsafe (the controller drops relays after 3 s), 
 
 ## 2. What is wrong or risky (our side)
 
-1. **Flash is almost full.** The last build uses **89.6 % of the app partition** (1,761,569 of 1,966,080 bytes; board has 4 MB flash, `min_spiffs` gives two 1.9 MB app slots). A WebSocket client, HMAC, JSON handling and a persistent event queue will not fit without trimming. Cheapest saving: compile the mock member/OTP/coupon screens out (the guide says they are not v1 anyway). Measure before adding any library.
+1. **Flash is almost full.** The kiosk 1.5.0 build uses **90.7 % of the app partition** (1,782,669 of 1,966,080 bytes; board has 4 MB flash, `min_spiffs` gives two 1.9 MB app slots). A WebSocket client, HMAC, JSON handling and a persistent event queue will not fit without trimming. The mock member/OTP/coupon screens and the demo code are already gone (kiosk 1.5.0 freed about 50 KB: 93.3 % before, 90.7 % now). Measure before adding any library.
 2. **Config fields are too small for the new identity.** `machineId[8]` cannot hold a UUID (36), `ownerId[32]` cannot hold an `outlet_id` UUID (36), and `apiKey[64]` cannot hold the device secret: 64 hex characters need 65 bytes with the terminator. The settings page and the PC web form need new fields and validation (secret entered once, never shown again).
 3. **Power-cut behaviour contradicts the guide's proposal.** We already **resume** a cycle after a power cut (remaining time stored in NVS). The guide proposes **cancel + `cycle_aborted`** (Open Question 8) and its draft screens assume resume. A customer who paid and loses power should not lose the cycle: keep resume, add a `cycle_resumed` event, and ask the backend team to accept it.
 4. **"Last 20 command ids in RAM" is not enough.** After a reboot an un-ACKed `START` can be delivered again and run twice. Persist the executed command ids (NVS) with the cycle state.
@@ -90,13 +90,14 @@ Already aligned (keep): relay failsafe (the controller drops relays after 3 s), 
 6. Kiosk-paid failure: who refunds and what does the screen say? Gateway choice (DOKU / iPaymu / Xendit) blocks the real QRIS format and expiry.
 7. OTA ownership: either fold per-machine targeting into the Machine API (`GET /firmware/latest` returning the machine's assigned version, our dashboard stays an internal build/upload tool) or keep our OTA server as a separate service the backend points to. Recommended: first option, one identity and one heartbeat.
 8. Firmware signing (ECDSA) and flash encryption / secure boot: decide per fleet.
-9. Member/OTP/coupon/extend-time screens: out of v1 (guide) or in?
+9. Member/OTP/coupon/extend-time screens: out of v1 (guide). The member and OTP screens are removed from the kiosk (1.5.0).
 
 ## 5. Work plan
 
 Sizes are rough relative sizes (S = days, M = about a week, L = several weeks), not estimates.
 
-**Phase 0: decisions and cleanup (S).** Settle §4 items 1-5 and 9. Free flash: put the mock member screens behind a compile flag; remove "Mulai sekarang" and the demo buttons from release builds (`-DKIOSK_DEMO=0`); record the flash budget in CI.
+**Phase 0: decisions and cleanup (S).** Settle §4 items 1-5 and 9. Free flash: remove the mock member screens and the demo code; record the flash budget in CI.
+  **Done 2026-12-24 (kiosk 1.5.0):** the member pages, the fake QRIS, both demo buttons and demo mode are deleted from the firmware (not hidden behind a flag), and a simulator test fails if any page shows "demo" or "member". The kiosk has a `payReady()` gate: with no payment backend the program list says "Pembayaran belum tersedia".
 
 **Phase 1: Machine API client foundations (M).**
 - Settings (per the 2026-11-20 spec): `outlet_id`, `set_code`, **two** 64-hex device secrets (washer, dryer), API base URL; fix field sizes; secrets shown once. Signing takes a role and picks its secret.

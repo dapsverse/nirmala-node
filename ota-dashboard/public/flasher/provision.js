@@ -36,7 +36,6 @@ export const FIELDS = {
   secd: { max: 64, fix: asLower, check: secret },                                          // the dryer's
   otaurl: { max: 159, check: web(/^https:\/\/\S+$/, 'Start with https://, without spaces.') },
   pin: { max: 6, check: (v) => /^\d{6}$/.test(v) || 'The PIN is exactly 6 digits.' },
-  demo: { max: 1, check: (v) => /^[01]$/.test(v) || 'Choose on or off.' },
 };
 
 // The credentials, in the order the form shows them, and the bit each has in the kiosk's answer (credMask() in main.cpp).

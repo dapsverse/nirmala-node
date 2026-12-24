@@ -17,7 +17,7 @@ const { token } = await login.json();
 
 const releases = [
   { version: "1.1.0", size: 1_620_000, min: "", notes: "First fleet release: night install window and rollback guard" },
-  { version: "1.2.0", size: 1_704_000, min: "1.1.0", notes: "Faster idle screen, member sign-in fixes" },
+  { version: "1.2.0", size: 1_704_000, min: "1.1.0", notes: "Faster idle screen, payment page fixes" },
 ];
 for (const r of releases) {
   const form = new FormData();

@@ -81,7 +81,8 @@ masonry("mobile-light", "OTA dashboard - phone, light theme", 8, 190, out / "she
 masonry("mobile-dark", "OTA dashboard - phone, dark theme", 8, 190, out / "sheet-mobile-dark.png")
 
 def check_qr():
-    """The kiosk firmware's demo payment QR is a real merchant's QRIS; the preview swaps in a fake one. Make sure no published image shows the real one.
+    """The kiosk firmware has no QR of its own: the preview plays the payment backend and puts a made-up QRIS (tools/sim/fake_qris.h) on the payment page.
+    Make sure no published image shows any other QR, a real merchant's code above all.
     Every kiosk variant has several frames of its payment page in .qr/ (the page animates a scan line over the QR, so any single frame may not decode):
     at least one frame per variant must decode, and everything that decodes must be the fake payload. Dashboard screenshots are checked when they decode."""
     try:
@@ -109,12 +110,12 @@ def check_qr():
             raise SystemExit(f"PRIVACY: the payment QR of kiosk variant {v.name} could not be decoded in any frame, so it could not be verified")
         bad = [t for t in texts if "FAKE QR" not in t]
         if bad:
-            raise SystemExit(f"PRIVACY: kiosk variant {v.name} shows a QR code that is not the fake demo one: {bad[0][:60]!r}...")
+            raise SystemExit(f"PRIVACY: kiosk variant {v.name} shows a QR code that is not the made-up one: {bad[0][:60]!r}...")
         decoded += len(texts)
     for f in sorted(out.glob("*/19-preview-payment.png")):
         text = read(f)
         if text and "FAKE QR" not in text:
-            raise SystemExit(f"PRIVACY: {f} shows a QR code that is not the fake demo one: {text[:60]!r}...")
+            raise SystemExit(f"PRIVACY: {f} shows a QR code that is not the made-up one: {text[:60]!r}...")
     print(f"payment QR check: {decoded} frames of {len(variants)} kiosk variants decoded, all fake")
     import shutil
     shutil.rmtree(out / ".qr", ignore_errors=True)

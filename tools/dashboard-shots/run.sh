@@ -52,6 +52,23 @@ for d in workspace workspace-base preview; do
   [ -d "$ROOT/ota-server/data/$d" ] && cp -r "$ROOT/ota-server/data/$d" "$DATA/$d"
 done
 rm -rf "$DATA/preview/next" "$DATA/preview/current.hidden"
+# That working copy and compiled preview are the real server's, and may be older than this checkout. The pictures must show THIS firmware, so put
+# the checkout's sources into the copy (the PlatformIO cache in .pio stays) and drop the compiled preview: it is compiled again below.
+if [ -d "$DATA/workspace/esp32-kiosk" ]; then
+  for t in workspace workspace-base; do
+    for d in esp32-kiosk/src esp32-kiosk/include shared/relay_proto; do rm -rf "${DATA:?}/$t/$d"; done
+  done
+  tar -C "$ROOT" --exclude=.pio --exclude=.git --exclude=node_modules -cf - esp32-kiosk shared tools/sim | tar -C "$DATA/workspace" -xf -
+  editable=""; for d in esp32-kiosk/src esp32-kiosk/include shared/relay_proto; do [ -d "$ROOT/$d" ] && editable="$editable $d"; done
+  mkdir -p "$DATA/workspace-base"
+  # shellcheck disable=SC2086
+  tar -C "$ROOT" -cf - $editable | tar -C "$DATA/workspace-base" -xf -
+  rm -rf "$DATA/preview/current"
+  # the demo story starts at 1.1.0 (the fleet runs 1.1.0 and 1.2.0) and capture.mjs bumps the working copy to 1.3.0: the checkout's own number would show as a downgrade
+  for t in workspace workspace-base; do
+    printf '#pragma once\n// Bumped by tools/release.py / the release workflow for every published firmware.\n#define FW_VERSION "1.1.0"\n' >"$DATA/$t/esp32-kiosk/src/version.h"
+  done
+fi
 export PIO_BIN=${PIO_BIN:-$ROOT/ota-server/data/tools/pio-venv/bin/pio}
 export EMSDK_DIR=${EMSDK_DIR:-$ROOT/ota-server/data/tools/emsdk}
 

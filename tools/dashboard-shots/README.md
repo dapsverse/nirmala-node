@@ -11,6 +11,8 @@ The site is Indonesian unless the visitor chose English, so `capture.mjs` saves 
 
 It boots a **throwaway** `ota-server` (port 8099, its own temp data folder) and a production build of the dashboard (port 3300) on made-up demo data (`seed.mjs`: 8 kiosks in every state, 2 releases, a few days of activity), drives a real Chromium with Playwright (`capture.mjs`) and stops everything afterwards. The real server and fleet are never touched, and the only hostname in the images is `ota.example.com`.
 
+The kiosk pages show **this checkout's firmware**: the throwaway server starts from a copy of the real server's working copy, so `run.sh` first puts the checkout's `esp32-kiosk`, `shared` and `tools/sim` into that copy and compiles the preview again (the compiled preview of the real server is not reused). The firmware has no payment QR of its own: the preview plays the payment backend and shows a made-up QRIS (`tools/sim/fake_qris.h`), and `sheets.py` fails the run if any published frame shows another QR.
+
 | File | Job |
 |---|---|
 | `run.sh` | orchestrates: builds, starts the servers, seeds, runs the capture phases, post-processes, moves the result into place |

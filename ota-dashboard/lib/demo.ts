@@ -73,7 +73,7 @@ function load(): Promise<State> {
     const mk = (version: string, size: number, createdAgo: number, notes: string, min = ""): Release => ({ id: id++, version, sha256: hex(64, size + vparts(version)[1]!), size, min_version: min, notes, filename: `firmware-${version}.bin`, created_at: ago(createdAgo), nodes: 0 });
     const releases = [
       mk("1.1.0", 1_620_000, 38 * 1440, "First fleet release: night install window and rollback guard"),
-      mk("1.2.0", 1_704_000, 7 * 1440, "Faster idle screen, member sign-in fixes", "1.1.0"),
+      mk("1.2.0", 1_704_000, 7 * 1440, "Faster idle screen, payment page fixes", "1.1.0"),
     ];
     const relId = (v: string) => releases.find((r) => r.version === v)!.id;
 

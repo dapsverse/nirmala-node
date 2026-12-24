@@ -45,7 +45,7 @@ test('the errors of a bad firmware file', () => {
 
 test('every check of the kiosk settings form has an Indonesian version', () => {
   const { errors } = collect({
-    ssid: '', pass: 'short', mid: '', otaurl: 'http://x', pin: '12', demo: '3', setcode: '7KQ2', outlet: '1234', secw: 'abc', secd: 'xyz',
+    ssid: '', pass: 'short', mid: '', otaurl: 'http://x', pin: '12', setcode: '7KQ2', outlet: '1234', secw: 'abc', secd: 'xyz',
   });
   const wrong = Object.values(errors);
   assert.ok(wrong.length >= 7, `expected a message per bad field, got ${JSON.stringify(errors)}`);

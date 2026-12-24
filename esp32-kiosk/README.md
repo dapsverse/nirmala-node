@@ -22,11 +22,11 @@ The kiosk uses the **P1 serial connector** (4P 1.25 mm: VIN, IO1/TX, IO3/RX, GND
 Every page of the kiosk (320x480 portrait). They are rendered on a PC from the **real UI code** of `src/main.cpp` with LVGL (`tools/sim/screenshots.sh`), with sample data, so they match what the board draws; regenerate them after any UI change.
 
 <table>
-<tr><td align="center"><img src="../docs/img/screens/idle.png" width="150"><br><sub>Idle</sub></td><td align="center"><img src="../docs/img/screens/idle-running.png" width="150"><br><sub>Idle, machines running</sub></td><td align="center"><img src="../docs/img/screens/service.png" width="150"><br><sub>Choose service</sub></td><td align="center"><img src="../docs/img/screens/service-busy.png" width="150"><br><sub>Service, machines in use</sub></td><td align="center"><img src="../docs/img/screens/member-ask.png" width="150"><br><sub>Member?</sub></td></tr>
-<tr><td align="center"><img src="../docs/img/screens/member-phone.png" width="150"><br><sub>Phone number</sub></td><td align="center"><img src="../docs/img/screens/member-check.png" width="150"><br><sub>Checking member</sub></td><td align="center"><img src="../docs/img/screens/member-otp.png" width="150"><br><sub>WhatsApp code</sub></td><td align="center"><img src="../docs/img/screens/member-home.png" width="150"><br><sub>Member home</sub></td><td align="center"><img src="../docs/img/screens/cycle-wash.png" width="150"><br><sub>Wash programs</sub></td></tr>
-<tr><td align="center"><img src="../docs/img/screens/cycle-dry.png" width="150"><br><sub>Dry programs</sub></td><td align="center"><img src="../docs/img/screens/pay.png" width="150"><br><sub>QRIS payment</sub></td><td align="center"><img src="../docs/img/screens/success.png" width="150"><br><sub>Payment success</sub></td><td align="center"><img src="../docs/img/screens/run-wash.png" width="150"><br><sub>Washing</sub></td><td align="center"><img src="../docs/img/screens/run-dry.png" width="150"><br><sub>Drying</sub></td></tr>
-<tr><td align="center"><img src="../docs/img/screens/done.png" width="150"><br><sub>Cycle done</sub></td><td align="center"><img src="../docs/img/screens/pin.png" width="150"><br><sub>Admin PIN</sub></td><td align="center"><img src="../docs/img/screens/settings.png" width="150"><br><sub>Settings</sub></td><td align="center"><img src="../docs/img/screens/wifi.png" width="150"><br><sub>Wi-Fi</sub></td><td align="center"><img src="../docs/img/screens/web.png" width="150"><br><sub>Form web (QR + address)</sub></td></tr>
-<tr><td align="center"><img src="../docs/img/screens/health-ok.png" width="150"><br><sub>Relay health: healthy</sub></td><td align="center"><img src="../docs/img/screens/health-warn.png" width="150"><br><sub>Relay health: attention</sub></td><td align="center"><img src="../docs/img/screens/info.png" width="150"><br><sub>Device info (top)</sub></td><td align="center"><img src="../docs/img/screens/info-3.png" width="150"><br><sub>Device info (controller, cycles)</sub></td><td align="center"><img src="../docs/img/screens/ota.png" width="150"><br><sub>Firmware update</sub></td></tr>
+<tr><td align="center"><img src="../docs/img/screens/idle.png" width="150"><br><sub>Idle</sub></td><td align="center"><img src="../docs/img/screens/idle-running.png" width="150"><br><sub>Idle, machines running</sub></td><td align="center"><img src="../docs/img/screens/service.png" width="150"><br><sub>Choose service</sub></td><td align="center"><img src="../docs/img/screens/service-busy.png" width="150"><br><sub>Service, machines in use</sub></td><td align="center"><img src="../docs/img/screens/cycle-wash.png" width="150"><br><sub>Wash programs</sub></td></tr>
+<tr><td align="center"><img src="../docs/img/screens/cycle-dry.png" width="150"><br><sub>Dry programs</sub></td><td align="center"><img src="../docs/img/screens/cycle-not-ready.png" width="150"><br><sub>Controller offline</sub></td><td align="center"><img src="../docs/img/screens/cycle-no-payment.png" width="150"><br><sub>Payment not available</sub></td><td align="center"><img src="../docs/img/screens/pay.png" width="150"><br><sub>QRIS payment</sub></td><td align="center"><img src="../docs/img/screens/success.png" width="150"><br><sub>Payment success</sub></td></tr>
+<tr><td align="center"><img src="../docs/img/screens/run-wash.png" width="150"><br><sub>Washing</sub></td><td align="center"><img src="../docs/img/screens/run-dry.png" width="150"><br><sub>Drying</sub></td><td align="center"><img src="../docs/img/screens/done.png" width="150"><br><sub>Cycle done</sub></td><td align="center"><img src="../docs/img/screens/pin.png" width="150"><br><sub>Admin PIN</sub></td><td align="center"><img src="../docs/img/screens/settings.png" width="150"><br><sub>Settings</sub></td></tr>
+<tr><td align="center"><img src="../docs/img/screens/wifi.png" width="150"><br><sub>Wi-Fi</sub></td><td align="center"><img src="../docs/img/screens/web.png" width="150"><br><sub>Form web (QR + address)</sub></td><td align="center"><img src="../docs/img/screens/health-ok.png" width="150"><br><sub>Relay health: healthy</sub></td><td align="center"><img src="../docs/img/screens/health-warn.png" width="150"><br><sub>Relay health: attention</sub></td><td align="center"><img src="../docs/img/screens/info.png" width="150"><br><sub>Device info (top)</sub></td></tr>
+<tr><td align="center"><img src="../docs/img/screens/info-3.png" width="150"><br><sub>Device info (controller, cycles)</sub></td><td align="center"><img src="../docs/img/screens/ota.png" width="150"><br><sub>Firmware update</sub></td></tr>
 </table>
 
 ### English
@@ -35,21 +35,20 @@ The same pages in English (the **EN** button on the first page):
 
 <table>
 <tr><td align="center"><img src="../docs/img/screens-en/idle.png" width="150"><br><sub>Idle</sub></td><td align="center"><img src="../docs/img/screens-en/service.png" width="150"><br><sub>Choose service</sub></td><td align="center"><img src="../docs/img/screens-en/cycle-wash.png" width="150"><br><sub>Wash programs</sub></td><td align="center"><img src="../docs/img/screens-en/pay.png" width="150"><br><sub>QRIS payment</sub></td><td align="center"><img src="../docs/img/screens-en/run-wash.png" width="150"><br><sub>Washing</sub></td></tr>
-<tr><td align="center"><img src="../docs/img/screens-en/member-ask.png" width="150"><br><sub>Member?</sub></td><td align="center"><img src="../docs/img/screens-en/member-home.png" width="150"><br><sub>Member home</sub></td><td align="center"><img src="../docs/img/screens-en/settings.png" width="150"><br><sub>Settings</sub></td><td align="center"><img src="../docs/img/screens-en/info.png" width="150"><br><sub>Device info</sub></td><td align="center"><img src="../docs/img/screens-en/health-ok.png" width="150"><br><sub>Relay health</sub></td></tr>
+<tr><td align="center"><img src="../docs/img/screens-en/cycle-no-payment.png" width="150"><br><sub>Payment not available</sub></td><td align="center"><img src="../docs/img/screens-en/settings.png" width="150"><br><sub>Settings</sub></td><td align="center"><img src="../docs/img/screens-en/info.png" width="150"><br><sub>Device info</sub></td><td align="center"><img src="../docs/img/screens-en/health-ok.png" width="150"><br><sub>Relay health</sub></td></tr>
 </table>
 
 ## Features
 
 - **First page**: only the "Sentuh untuk mulai" button continues (touching elsewhere does nothing). The header row holds the **ID | EN** toggle, an **"i" information button** (public page with the machine name, operator, Wi-Fi state, firmware version and a three-step how-to; the "i" is green when Wi-Fi is connected, orange when not) and the settings gear.
 - **Two languages**: an **ID | EN** toggle on the first page switches the whole kiosk (all pages, the PC web form and update messages) between Indonesian and English; the choice is saved and survives updates. All texts are in one table (`src/i18n.cpp`, `tr("indonesian text")` returns the English text); to add a language, add a column there.
-- **Customer flow**: Idle -> choose service (Cuci / Keringkan) -> member? -> choose program -> pay with QRIS -> payment success -> washing / drying -> cycle done.
+- **Customer flow**: Idle -> choose service (Cuci / Keringkan) -> choose program -> pay with QRIS -> payment success -> washing / drying -> cycle done. Every customer is a guest: there is no membership and nothing to sign in to.
 - **Wash and dry programs** with price and duration (Hemat / Reguler / Intensif, Hangat / Standar / Kering total). The lists are runtime data (`svcOpts`, up to 4 per machine, set with `optsSet`), so the backend `GET /config` `programs` can replace the built-in defaults; the page lays out any count from 1 to 4. Tapping a program goes straight to the QRIS payment.
 - **Both machines at once**: the service page shows a countdown badge on every machine that is running (or "Selesai · ambil"), the other machine can be ordered while the first one runs, and the progress page has a back arrow to the service page.
-- **QRIS payment page** with a real, scannable QR drawn as crisp vector modules from the QRIS payload, a 5-minute timer and a **demo "anggap sudah dibayar" button**.
-- **Membership** (demo data, see below): phone number, WhatsApp code, points, coupons and vouchers.
+- **QRIS payment page**: the QR of the order, drawn as crisp vector modules from the QRIS payload the payment backend returns (up to 512 characters), with a 5-minute timer. The firmware has no built-in QR and no "paid" button. Until the payment backend is connected (`payReady()` in `src/main.cpp`), the program list says "Pembayaran belum tersedia" and a package cannot be chosen: see [Known limitations](#known-limitations).
 - **Animated UI on every page** (bubbles, waves, tumbling drum, heat, confetti), tuned to run smoothly (20-65 refreshes/s measured on the device).
-- **Admin settings** behind a 6-digit PIN: Wi-Fi, PIN, brightness, demo mode, device info, factory reset, restart.
-- **Settings rows** (each opens its own page): Wi-Fi, **Form web** (QR code and address), PIN, **Kesehatan relay**, relay test, brightness, demo mode, factory reset, restart, **Info perangkat**.
+- **Admin settings** behind a 6-digit PIN: Wi-Fi, PIN, brightness, device info, factory reset, restart.
+- **Settings rows** (each opens its own page): Wi-Fi, **Form web** (QR code and address), PIN, **Kesehatan relay**, relay test, brightness, factory reset, restart, **Info perangkat**.
 - **PC web form** (`http://nirmala-<id>.local`) for owner, owner ID, machine ID, API URL, API key and OTA URL.
 - **Automatic OTA updates** from GitHub Releases, with SHA-256 check and rollback.
 - **RGB status LED** (see colour code).
@@ -62,10 +61,7 @@ The same pages in English (the **EN** button on the first page):
 flowchart TD
   I([Idle]) -- touch --> S[Choose service<br/>Cuci / Keringkan]
   S -- machine already running --> R
-  S --> M{Member?}
-  M -- not yet --> A[Ask member] -- no --> C
-  A -- yes --> P1[Phone] --> P2[Checking] --> P3[WhatsApp code] --> MH[Member home<br/>points, coupons] --> C
-  M -- yes --> C[Choose program<br/>price, minutes]
+  S --> C[Choose program<br/>price, minutes]
   C -- tap a program --> Q[Pay with QRIS<br/>5 min timer]
   Q -- timeout --> I
   Q -- paid --> OK[Payment success]
@@ -101,7 +97,7 @@ flowchart LR
   RUN -. blocks .-> OTA[Firmware update]
 ```
 
-- While the wash runs, a customer can pay for and start drying, use membership, or the owner can open settings. Leaving the progress screen never stops a cycle.
+- While the wash runs, a customer can pay for and start drying, or the owner can open settings. Leaving the progress screen never stops a cycle.
 - Tapping a busy machine's card (or its pill on the first page) opens its progress; a finished one opens "Cucian sudah bersih".
 - The LED stays yellow while any job runs. OTA installs are refused while a job runs.
 
@@ -114,13 +110,12 @@ The LED shows what the machine is doing. Higher rows win over lower ones.
 | Situation | LED |
 |---|---|
 | Firmware update downloading | **blue**, pulsing |
-| Error (payment timeout, wrong PIN, wrong member code, update failed) | **red**, 3 or 2 quick flashes |
+| Error (payment timeout, wrong PIN, update failed) | **red**, 3 or 2 quick flashes |
 | Payment received | **green**, 3 quick flashes |
 | Cycle finished | **green**, 5 quick flashes |
 | Wash / dry running, Wi-Fi connected | **yellow**, solid |
 | Wash / dry running, Wi-Fi lost | **yellow / red** alternating |
 | Waiting for QRIS payment | **yellow**, slow blink (yellow / red alternating if Wi-Fi lost) |
-| Checking member / entering member code | **yellow**, fast blink |
 | Admin pages (PIN, settings, Wi-Fi, editor) | **purple**, solid |
 | Wi-Fi connecting (first 20 s after boot or after changing Wi-Fi) | **blue**, blinking |
 | Wi-Fi connected and ready to process | **green**, solid |
@@ -136,17 +131,11 @@ change `LED_R_PIN`, `LED_G_PIN`, `LED_B_PIN`, `LED_ACTIVE_LOW` and `LED_LEVEL` (
 - **PC web form**: while an admin page is open the kiosk serves a form on your network. Settings shows the addresses (`http://nirmala-<id>.local` and the IP).
   Login is user `admin` and the admin PIN as password; it locks for 60 s after 5 wrong logins. Fields: Pemilik, ID pemilik, ID mesin, Server API (URL), Kunci API (never shown again; empty keeps the stored key), URL manifest OTA.
   It is plain HTTP, so use it on a trusted network.
-- **Info perangkat** (a row in Settings) opens its own scrolling page with cards for owner and machine (owner, owner ID, machine ID, API URL and key), network (Wi-Fi, status and signal, IP, MAC, web form address), firmware (version, update status, **date and time of the last OTA update** in WIB, build time, running partition, OTA URL), the relay controller (link, last restart reason, frame counters, relay mask), the two cycles (remaining time) and the system (uptime, free RAM, demo mode, brightness). The API URL and key stay hidden until you tap "Tampilkan data sensitif" and enter the PIN (visible for 30 s).
+- **Info perangkat** (a row in Settings) opens its own scrolling page with cards for owner and machine (owner, owner ID, machine ID, API URL and key), network (Wi-Fi, status and signal, IP, MAC, web form address), firmware (version, update status, **date and time of the last OTA update** in WIB, build time, running partition, OTA URL), the relay controller (link, last restart reason, frame counters, relay mask), the two cycles (remaining time) and the system (uptime, free RAM, brightness). The API URL and key stay hidden until you tap "Tampilkan data sensitif" and enter the PIN (visible for 30 s).
 - **Dashboard credentials** (firmware 1.4.0): the outlet ID, set code and one device secret each for the washer and the dryer, as the Nirmala dashboard hands them out (Machine API, `X-Outlet-Id`, `X-Set-Code`, and the key each machine's requests are signed with). They can only be set from the [web flasher](../web-flasher/README.md#kiosk-settings), with keys `outlet`, `setcode`, `secw`, `secd`, and the kiosk checks their shape. The secrets are never shown, printed or sent back: over USB the kiosk only says *which* of the four it holds. They are kept in NVS and in the flash mirror, are wiped by *Reset pabrik*, and nothing in this firmware signs a request with them yet.
-- **Demo mode** (Settings): 1 second per "minute" so cycles finish quickly. Turn it off for real durations.
+- **Real durations only**: a program's minutes are real minutes (60 s each). The firmware has no demo or test mode, no sample data and no hidden buttons.
 - **Brightness**, **Reset pabrik** (double-tap to confirm) and **Mulai ulang** are in Settings too.
 - Idle timeouts: customer pages return to the first page after 60 s, admin pages after 3 min.
-
-## Membership (demo)
-
-The member pages are implemented with **sample data**: any number is "found" as *Budi S. (Member Silver)*, the WhatsApp code is always `123456` (shown on screen as "Demo: 123456"), and points / coupons are kept in RAM only.
-On the phone page the **"Demo: masuk"** button fills a sample number and runs the whole flow. Using a coupon or voucher does not change the price yet.
-To make it real, replace the lookup, code check and points/coupon handling in the `MEMBERSHIP` section of `src/main.cpp` with calls to your backend (`cfg.apiUrl` + `cfg.apiKey`).
 
 ## Over-the-air updates
 
@@ -243,7 +232,7 @@ Frame format: `{json}*CRC16\n` (CRC-16/CCITT-FALSE), for example `{"v":1,"t":"hb
 
 - **Health check**: Settings -> *Kesehatan relay* runs a check in both directions (10 pings ESP32 -> controller with round-trip time, then the controller pings the ESP32 10 times, then the controller reports its counters and last restart reason) and shows one verdict (SEHAT / PERHATIAN / GANGGUAN) plus a checklist. Protocol: [docs/relay-protocol.md](../docs/relay-protocol.md#health-check-both-directions). `tools/relay_sim.py` answers it too.
 - **Status**: Settings -> *Tes relay* (6th row) shows the link state and lets the installer switch each of the 4 relays (20 s safety timer; everything off when you leave the page). It also shows voltage, current, power and energy of the washer and dryer [meters](../promini-relay/README.md#power-meters), and sets a meter's address. The Info card shows "Kontroler relay: terhubung (fw ...)".
-- **Cycles drive the relays**: each cycle keeps its channels on through the controller (re-asserted every 5 s with a 20 s safety `ttl`), the cycle clock pauses while the controller does not confirm them, a running cycle survives a restart, and the program list is dimmed ("Mesin belum siap") while the controller is offline (not in demo mode). A wash closes relays 1 and 2 and a dry closes relays 3 and 4 for the whole cycle (`WASH_PHASES` / `DRY_PHASES` in `main.cpp`); see [docs/production-readiness.md](../docs/production-readiness.md).
+- **Cycles drive the relays**: each cycle keeps its channels on through the controller (re-asserted every 5 s with a 20 s safety `ttl`), the cycle clock pauses while the controller does not confirm them, a running cycle survives a restart, and the program list is dimmed ("Mesin belum siap") while the controller is offline. A wash closes relays 1 and 2 and a dry closes relays 3 and 4 for the whole cycle (`WASH_PHASES` / `DRY_PHASES` in `main.cpp`); see [docs/production-readiness.md](../docs/production-readiness.md).
 - **Controller firmware**: [`promini-relay/`](../promini-relay/) (PlatformIO, atmelavr, Arduino Pro Mini at 8 or 16 MHz). Relay 1-4 = `A0`, `A1`, `D7`, `D6`, closed when HIGH; RS485 on `D8`/`D9`. Build `cd promini-relay && pio run`, upload through a USB-serial adapter with `pio run -t upload` (16 MHz; `-e promini_8mhz` for an 8 MHz board). Kiosk 1.2.0 needs controller 0.3.0 or newer: flash both.
 - **Tests without hardware**: `tests/run_host_tests.sh` from the repo root (controller logic, and this firmware's link code against the controller core), and `tools/relay_sim.py` (pretends to be the controller over the ESP32 USB cable).
 
@@ -252,7 +241,7 @@ Frame format: `{json}*CRC16\n` (CRC-16/CCITT-FALSE), for example `{"v":1,"t":"hb
 **Compiled out by default** (add `-DDEBUG_KEYS=1` to `build_flags` for bench work and remove it before a release); the production build ignores them (noise or a device on the UART must never be able to switch relays or skip the OTA gate). Because the serial port is shared with the relay link, a debug key is a **line starting with `#`** (type `#h` and press Enter; send a newline). Plain keys are ignored.
 
 `0`-`9` jump to a screen (0 idle, 1 service, 2 cycle, 3 pay, 4 success, 5 run, 6 done, 7 PIN, 8 settings, 9 Wi-Fi),
-`w` / `d` run a wash / dry cycle, `a` member question, `f` phone, `k` checking, `l` code, `h` member home,
+`w` / `d` run a wash / dry cycle,
 `e` / `p` text / PIN editor, `o` force an OTA check, `O` skip the OTA install gate,
 `t` relay test page, `r` toggle relay 1 (10 s), `x` all relays off.
 The log also prints refresh rates and LED state changes.
@@ -262,7 +251,7 @@ The log also prints refresh rates and LED state changes.
 ```
 esp32-kiosk/
   platformio.ini      board, pinned platform, LVGL / TFT_eSPI flags, partition table
-  src/main.cpp        UI, flows, settings, web form, membership, LED
+  src/main.cpp        UI, flows, settings, web form, LED
   src/ota.cpp/.h      OTA check, download, verification, rollback guard
   src/relay_link.cpp  serial JSON link to the relay controller
   src/version.h       FW_VERSION (rewritten by tools/release.py / the release workflow)
@@ -278,10 +267,10 @@ Libraries: LVGL 8.3, TFT_eSPI. Fonts: Fredoka and Nunito (SIL Open Font License)
 
 ## Known limitations
 
-- The QR on the pay page is a fixed sample QRIS payload; dynamic QRIS from a payment API is not wired in yet.
-- Membership uses demo data (see above).
+- **The kiosk cannot take payments yet.** The payment client (Machine API `POST /payments`, which returns `qr_string`, then the server's `START` command) is not built in, so `payReady()` stays false: the program list says "Pembayaran belum tersedia" and no cycle can be bought from the screen. This is deliberate: the firmware holds no sample QR and no way to fake a payment. See [the integration plan](../docs/nirmala-integration-plan.md).
+- Still placeholders until the backend sends the real ones: the built-in programs and prices (`optsDefaults()`), the wash and dry phase tables, the contact on the About page (`CONTACT_*`, or `-D` flags) and the factory admin PIN `123456`.
 - OTA images are not signed yet.
-- The firmware uses about 88% of a 1.9 MB OTA slot, so keep an eye on size when adding features.
+- The firmware uses about 91% of a 1.9 MB OTA slot (1,782,669 of 1,966,080 bytes in 1.5.0), so keep an eye on size when adding features: the payment client has to fit in what is left.
 
 ## Animation performance
 

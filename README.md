@@ -1,6 +1,6 @@
 # Nirmala node
 
-Monorepo of **Nirmala node** (earlier called *washable*), a self-service laundry node: a touch-screen ESP32 kiosk (UI, QRIS payment, membership, OTA updates),
+Monorepo of **Nirmala node** (earlier called *washable*), a self-service laundry node: a touch-screen ESP32 kiosk (UI, QRIS payment, OTA updates),
 an Arduino Pro Mini controller that switches the relays of the wash machine and the dryer, and one website to flash, test and manage them.
 
 ```

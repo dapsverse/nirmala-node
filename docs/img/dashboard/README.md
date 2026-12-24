@@ -151,23 +151,23 @@ Native 320x480 renders of the real kiosk UI code, in both languages and both kio
 
 <a href="kiosk/sheet-en-dark.png"><img src="kiosk/sheet-en-dark.png" width="900"></a>
 
-Individual pages: `kiosk/en-dark/NN-name.png` (32 files).
+Individual pages: `kiosk/en-dark/NN-name.png` (28 files).
 
 ### English, light theme
 
 <a href="kiosk/sheet-en-light.png"><img src="kiosk/sheet-en-light.png" width="900"></a>
 
-Individual pages: `kiosk/en-light/NN-name.png` (32 files).
+Individual pages: `kiosk/en-light/NN-name.png` (28 files).
 
 ### Bahasa Indonesia, dark theme
 
 <a href="kiosk/sheet-id-dark.png"><img src="kiosk/sheet-id-dark.png" width="900"></a>
 
-Individual pages: `kiosk/id-dark/NN-name.png` (32 files).
+Individual pages: `kiosk/id-dark/NN-name.png` (28 files).
 
 ### Bahasa Indonesia, light theme
 
 <a href="kiosk/sheet-id-light.png"><img src="kiosk/sheet-id-light.png" width="900"></a>
 
-Individual pages: `kiosk/id-light/NN-name.png` (32 files).
+Individual pages: `kiosk/id-light/NN-name.png` (28 files).
 

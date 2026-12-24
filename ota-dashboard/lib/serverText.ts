@@ -8,6 +8,7 @@ const RESET: Record<string, string> = {
   "crash (panic)": "crash (panic)", "interrupt watchdog": "watchdog interupsi", "task watchdog": "watchdog tugas", watchdog: "watchdog",
   "deep sleep": "deep sleep", brownout: "brownout", SDIO: "SDIO",
 };
+// member, phone, check, otp and "member home" are pages that only kiosk firmware before 1.5.0 has; kiosks in the field may still report them.
 const SCREEN: Record<string, string> = {
   idle: "siaga", service: "layanan", cycle: "siklus", pay: "bayar", success: "berhasil", running: "berjalan", done: "selesai", pin: "PIN", settings: "pengaturan",
   wifi: "Wi-Fi", edit: "ubah", ota: "OTA", member: "member", phone: "telepon", check: "cek", otp: "OTP", "member home": "beranda member", "relay test": "uji relay",

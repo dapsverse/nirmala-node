@@ -33,7 +33,6 @@ const RULES = [
   [/^A Wi-Fi password has at least 8 characters\.$/, () => 'Kata sandi Wi-Fi minimal 8 karakter.'],
   [/^Start with https:\/\/, without spaces\.$/, () => 'Mulai dengan https://, tanpa spasi.'],
   [/^The PIN is exactly 6 digits\.$/, () => 'PIN harus tepat 6 digit.'],
-  [/^Choose on or off\.$/, () => 'Pilih nyala atau mati.'],
   [/^The Set Code looks like SET-AB12\. Copy it from the dashboard\.$/, () => 'Set Code berbentuk SET-AB12. Salin dari dashboard.'],
   [/^The Outlet ID has 36 characters, like (.+)\. Copy it from the dashboard\.$/, same('Outlet ID terdiri dari 36 karakter, seperti $1. Salin dari dashboard.')],
   [/^A device secret has 64 characters: only 0-9 and a-f\. Copy it from the dashboard\.$/, () => 'Device secret terdiri dari 64 karakter: hanya 0-9 dan a-f. Salin dari dashboard.'],

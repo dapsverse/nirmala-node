@@ -241,7 +241,7 @@ function readForm() {
     problem.textContent = explain(errors[field.name]);
     field.parentElement.append(problem);
   }
-  if (['otaurl', 'demo'].some((name) => name in errors)) $('#more').open = true;     // a problem must not hide in a closed section
+  if ('otaurl' in errors) $('#more').open = true;                                    // a problem must not hide in a closed section
   const ok = Object.keys(errors).length === 0;
   installButton.disabled = sending || !ok;
   sendButton.disabled = sending || !supported || !ok || settings.length === 0;
