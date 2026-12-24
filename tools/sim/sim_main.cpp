@@ -26,7 +26,7 @@ RelayLink rl;
 RlHealth rh;
 
 void otaBoot() {} void otaHealthTick(uint32_t) {} void otaConfigure(const char *) {} void otaTick(uint32_t, bool, bool) {}
-bool otaUpdateReady() { return false; } void otaInstall() {} void otaAck() {} void otaForceCheck() {} bool otaInWindow() { return false; }
+void otaMakeRoom() {} bool otaUpdateReady() { return false; } void otaInstall() {} void otaAck() {} void otaForceCheck() {} bool otaInWindow() { return false; }
 void otaStatusText(char *o, size_t n) { strlcpy(o, "terbaru", n); }
 bool otaLastUpdate(uint32_t *e, char *v, size_t n) { *e = 1794000000UL; strlcpy(v, "1.1.0", n); return true; }
 void rlBegin(const char *, const char *) {} void rlTick(uint32_t) {} void rlSetDebugHandler(void (*)(char)) {} void rlSetConfigHandler(void (*)(const char *)) {} void rlSendJson(const char *) {}

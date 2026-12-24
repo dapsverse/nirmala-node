@@ -50,6 +50,7 @@ void otaHealthTick(uint32_t nowMs);               // call from loop(): marks the
 void otaConfigure(const char *manifestUrl);       // "" = disabled
 void otaTick(uint32_t nowMs, bool wifiUp, bool canCheck);
 bool otaUpdateReady();                            // a newer version is waiting
+void otaMakeRoom();                               // ask the Machine API connection to close for a moment (an install is waiting for memory)
 bool otaNetBusy();                                // a check, a download or a fleet heartbeat runs or waits for memory: the Machine API connection steps aside
 void otaInstall();                                // start download+flash task
 void otaAck();                                    // error acknowledged -> back to idle

@@ -305,6 +305,7 @@ void otaConfigure(const char *url) {
 
 void otaForceCheck() { forceCheck = true; }
 
+void otaMakeRoom() { gNeedRoom = true; }          // the install gate asks the Machine API connection to let go of its memory
 bool otaNetBusy() { return gNeedRoom || beatBusy || ota.state == OTA_CHECKING || ota.state == OTA_DOWNLOADING || ota.state == OTA_VERIFYING; }
 
 void otaTick(uint32_t nowMs, bool wifiUp, bool canCheck) {

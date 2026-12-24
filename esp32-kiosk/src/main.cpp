@@ -3109,7 +3109,11 @@ static bool otaGate(uint32_t now) {
   if (otaForceInstall) return true;
   if (now - lastActMs < 300000UL) return false;
   if (!otaInWindow()) return false;
-  return ESP.getFreeHeap() >= 80000;
+  if (ESP.getMaxAllocHeap() >= 60000) return true;      // room for the download's TLS session
+  otaMakeRoom();                                        // not yet: the Machine API connection lets go of its memory (it comes back after the update check)
+  static uint32_t said = 0;
+  if (now - said > 30000UL) { said = now; Serial.printf("OTA: waiting for memory (free %u, largest block %u)\n", (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap()); }
+  return false;
 }
 static void startOtaFlow() {
   otaForceInstall = false;
