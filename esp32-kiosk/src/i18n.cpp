@@ -27,6 +27,14 @@ static const Tr TABLE[] = {
   { "Ketuk paket untuk bayar dengan QRIS", "Tap a program to pay with QRIS" }, { "Mesin belum siap", "Machine not ready" },
 #if !KIOSK_DEMO
   { "Pembayaran belum tersedia", "Payment not available" },
+  { "Belum ada paket", "No programs yet" },
+  { "Membuat kode QR...", "Creating the QR code..." },
+  { "Mesin sedang dipakai", "The machine is in use" }, { "Mesin sedang dipesan", "The machine is reserved" },
+  { "Paket tidak tersedia", "This program is not available" }, { "Pembayaran sedang\ngangguan", "Payments are\nnot working now" },
+  { "Kiosk belum terdaftar", "This kiosk is not registered" }, { "Waktu pembayaran habis", "Payment time is over" },
+  { "Pembayaran dibatalkan", "Payment cancelled" }, { "Tidak ada koneksi\nke server", "No connection\nto the server" }, { "Pembayaran gagal", "Payment failed" },
+  { "Menyiapkan mesin...", "Getting the machine ready..." },
+  { "ditolak server", "refused by the server" }, { "terhubung · %u+%u paket", "connected · %u+%u programs" },
 #endif
   { "Keringkan · %s · %s", "Dry · %s · %s" }, { "Cuci · %s · %s", "Wash · %s · %s" },
   { "Menunggu pembayaran", "Waiting for payment" },
@@ -40,7 +48,7 @@ static const Tr TABLE[] = {
   { "Hapus semua", "Clear all" },
   { "Berjalan", "Running" }, { "Pilih paket", "Choose a program" },
   { "Sisa waktu", "Time left" },
-  { "Mencuci", "Washing" }, { "Membilas", "Rinsing" }, { "Memeras", "Spinning" }, { "Panas", "Hot" }, { "Dingin", "Cool" },
+  { "Mencuci", "Washing" }, { "Mengeringkan", "Drying" }, { "Membilas", "Rinsing" }, { "Memeras", "Spinning" }, { "Panas", "Hot" }, { "Dingin", "Cool" },
 #if KIOSK_DEMO
   { "Demo: lompat ke selesai", "Demo: skip to finish" },
 #endif

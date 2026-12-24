@@ -31,12 +31,14 @@ void otaStatusText(char *o, size_t n) { strlcpy(o, "terbaru", n); }
 bool otaLastUpdate(uint32_t *e, char *v, size_t n) { *e = 1794000000UL; strlcpy(v, "1.1.0", n); return true; }
 void rlBegin(const char *, const char *) {} void rlTick(uint32_t) {} void rlSetDebugHandler(void (*)(char)) {} void rlSetConfigHandler(void (*)(const char *)) {} void rlSendJson(const char *) {}
 static uint8_t g_cmdOn = 0; static int g_allOff = 0;
-bool rlRelay(uint8_t on, uint8_t, uint16_t) { g_cmdOn = on; return true; } void rlHealthStart() {}
+static std::string g_press; static uint32_t g_offAt = 0;     // every button press as its channel number ("12" = relay 1, then relay 2); the relay a press closes opens by itself after its ttl
+static void relayEmuTick() { if (g_cmdOn && (int32_t)(g_ms - g_offAt) >= 0) g_cmdOn = 0; }
+bool rlRelay(uint8_t on, uint8_t, uint16_t ttl) { if (on) { g_cmdOn |= on; g_offAt = g_ms + ttl * 1000UL; for (int i = 0; i < 8; i++) if (on & (1u << i)) g_press += (char)('1' + i); } return true; } void rlHealthStart() {}
 bool rlAllOff() { g_cmdOn = 0; g_allOff++; return true; } bool rlStatus() { return true; }
 RlMeter rlMeters[2]; void rlMeterAsk(uint8_t) {} bool rlMeterAddr(uint8_t) { return true; }
 
 #if !KIOSK_DEMO
-#include "fake_qris.h"
+#include "sim_backend.h"           // the kiosk's Machine API client against a fake Nirmala server
 #endif
 #include "../../esp32-kiosk/src/main.cpp"
 #include "../../esp32-kiosk/src/i18n.cpp"
@@ -152,9 +154,11 @@ static int lintTotal = 0;
 static void step(uint32_t ms) { for (uint32_t t = 0; t < ms; t += 5) { g_ms += 5; loop(); } }
 #else
 static bool g_ctlEmu = false;                        // the controller of the pictures: it answers and its relays follow the last command
-static void step(uint32_t ms) { for (uint32_t t = 0; t < ms; t += 5) { g_ms += 5; if (g_ctlEmu) { rl.up = true; rl.helloOk = true; rl.mask = g_cmdOn; } loop(); } }
+static void step(uint32_t ms) { for (uint32_t t = 0; t < ms; t += 5) { g_ms += 5; relayEmuTick(); if (g_ctlEmu) { rl.up = true; rl.helloOk = true; rl.mask = g_cmdOn; } mapiStep(g_ms); loop(); } }
+static bool backendReady() { return mapiRoleReady(0) && mapiRoleReady(1); }
+static bool waitReady(uint32_t maxMs = 20000) { for (uint32_t t = 0; t < maxMs && !backendReady(); t += 50) step(50); step(300); return backendReady(); }     // (the lists reach the pages at the next tick)
 #endif
-static void settle() { int guard = 0; while (busy && guard++ < 2000) step(5); }
+static void settle() { step(20); }                      // a page change is built by the next loop()
 static void shot(const char *dir, const char *name, uint32_t animMs = 900) {
   step(animMs);
   if (strcmp(name, "idle-menu")) lintTotal += lintScreen(name);   // the dropdown overlays the page on purpose
@@ -162,7 +166,12 @@ static void shot(const char *dir, const char *name, uint32_t animMs = 900) {
   FILE *f = fopen(p, "wb"); fwrite(g_fb, 1, sizeof g_fb, f); fclose(f);
   printf("shot %s\n", name);
 }
-static void go(Scr s) { showScreen(s); settle(); }
+#ifdef MEMPROBE                                      // `-DMEMPROBE` + tools/sim/memprobe.h: how much memory LVGL holds after every page change and at its peak
+#include "memprobe.h"
+static void go(Scr s) { pr_max = pr_cur; showScreen(s); step(20); settle(); printf("MEM page %2d  now %6zu  peak %6zu bytes\n", (int)s, pr_cur, pr_max); }
+#else
+static void go(Scr s) { showScreen(s); step(20); settle(); }
+#endif
 static void tap(int x, int y) { ensureIndev(); g_tx = x; g_ty = y; g_td = 1; step(120); g_td = 0; step(120); }
 static void hold(int x, int y) { ensureIndev(); g_tx = x; g_ty = y; g_td = 1; step(200); }
 static void release() { g_td = 0; step(150); }
@@ -185,18 +194,21 @@ static int runTests() {
 #endif
   rl.up = true; rl.helloOk = true; rl.mask = 0;
 #if !KIOSK_DEMO
-  payOnline = true;
+  backendProgramsReset(); backendOn(true);
+  check("both machines get their programs from the backend", waitReady() && svcN[0] == 3 && svcN[1] == 3 && !strcmp(svcOpts[0][1].id, "pw-reguler") && svcOpts[1][1].amount == 14000);
+  step(1500);
+  check("the kiosk's name comes from the backend and is kept", !strcmp(machineName, "Kios Uji") && !strcmp(cfg.label, "Kios Uji"));
 #endif
-  auto ctl = [&](uint32_t ms) { for (uint32_t t = 0; t < ms; t += 100) { g_ms += 100; jobsTick(g_ms); rl.mask = g_cmdOn; } };   // emulated controller follows the last command
+  auto ctl = [&](uint32_t ms) { for (uint32_t t = 0; t < ms; t += 100) { g_ms += 100; relayEmuTick(); jobsTick(g_ms); rl.mask = g_cmdOn; } };   // emulated controller follows the last command
 #if KIOSK_DEMO
   check("pay is allowed with a controller", controllerReady());
   rl.up = false; check("pay is refused when the controller is gone", !controllerReady()); rl.up = true;
 #else
   check("a package can be bought with a controller and a payment backend", cycBlock() == 0);
   rl.up = false; check("buying is refused when the controller is gone", cycBlock() == 1); rl.up = true;
-  payOnline = false; check("buying is refused while the kiosk cannot take payments", cycBlock() == 2);
+  backendOn(false); check("buying is refused while the kiosk cannot take payments", cycBlock() == 2);
   rl.up = false; check("the controller is named first when both are missing", cycBlock() == 1); rl.up = true;
-  payOnline = true;
+  backendOn(true); waitReady();
 #endif
   svc = 0; jobStart(0, 0);                            // wash, 1st program
   uint32_t dur = jobs[0].durMs;
@@ -206,24 +218,34 @@ static int runTests() {
         screenWireId(SC_IDLE) == 0 && screenWireId(SC_EDIT) == 10 && screenWireId(SC_OTA) == 11 && screenWireId(SC_RTEST) == 17 && screenWireId(SC_INFO) == 18
         && screenWireId(SC_WEB) == 19 && screenWireId(SC_HEALTH) == 20 && screenWireId(SC_ABOUT) == 21);
 #endif
-  ctl(3000);
-  check("washer relays 1+2 commanded", g_cmdOn == 0x03);
+  ctl(7000);
+  check("the washer's power button (relay 1), then its play button (relay 2), are pressed once each", g_press == "12" && jobs[0].step == ST_RUN);
+  check("a button is held for one second only: no relay stays closed", g_cmdOn == 0);
   uint32_t r1 = jobRemainSec(0, g_ms);
-  rl.up = false; for (int i = 0; i < 100; i++) { g_ms += 100; jobsTick(g_ms); }       // controller lost for 10 s
+  rl.up = false; for (int i = 0; i < 100; i++) { g_ms += 100; relayEmuTick(); jobsTick(g_ms); }       // controller lost for 10 s
   uint32_t r2 = jobRemainSec(0, g_ms);
-  check("clock stands still while the controller is lost", r2 == r1);
-  rl.up = true; ctl(5000);
-  check("clock runs again after the link returns", jobRemainSec(0, g_ms) < r2);
+  check("a running cycle keeps counting without the controller (it only needs it at the end)", r2 < r1);
+  rl.up = true; ctl(2000);
+  check("and no button is pressed again meanwhile", g_press == "12");
+  jobs[0].st = JS_FREE; g_press.clear(); rl.up = false; jobStart(0, 0); ctl(5000);
+  check("a start waits for the controller, the clock stands still", jobs[0].step == ST_POWER && g_press.empty() && jobRemainSec(0, g_ms) * 1000UL >= dur - 1000);
+  rl.up = true; ctl(7000);
+  check("and goes on when it returns", g_press == "12" && jobs[0].step == ST_RUN);
   jobSave(0, g_ms); uint32_t before = jobRemainSec(0, g_ms);
   jobs[0].st = JS_FREE;
  jobsRestore();
   check("running cycle is restored after a restart", jobs[0].st == JS_RUN && jobRemainSec(0, g_ms) + 1 >= before && jobRemainSec(0, g_ms) <= before + 1);
-  svc = 1; jobStart(1, 0); ctl(2000);
-  check("both machines run at once (relays 1-4)", g_cmdOn == 0x0F);
-  jobs[0].startMs = g_ms - dur; ctl(2000);
-  check("wash finishes, dryer keeps running", jobs[0].st == JS_DONE && jobs[1].st == JS_RUN && g_cmdOn == 0x0C);
-  jobs[1].startMs = g_ms - jobs[1].durMs; ctl(2000);
-  check("all off when everything is finished", jobs[1].st == JS_DONE && g_cmdOn == 0 && g_allOff > 0);
+  jobs[0].step = ST_RUN; g_press.clear();                             // (the restored cycle does not press anything)
+  ctl(3000);
+  check("a restored cycle presses no button", g_press.empty());
+  svc = 1; jobStart(1, 0); ctl(7000);
+  check("the dryer: power (relay 3), then play (relay 4)", g_press == "34" && jobs[1].step == ST_RUN);
+  g_press.clear();
+  jobs[0].startMs = g_ms - dur; ctl(3000);
+  check("the wash ends: its power button (relay 1) is pressed, the dryer keeps running", jobs[0].st == JS_DONE && jobs[1].st == JS_RUN && g_press == "1" && !offPending[0]);
+  g_press.clear(); jobs[1].startMs = g_ms - jobs[1].durMs; ctl(3000);
+  check("the dryer ends: relay 3, nothing else", jobs[1].st == JS_DONE && g_press == "3" && g_cmdOn == 0);
+  { Preferences q; q.begin("jobs", true); check("the pending power-off press is not left over", !q.getBool("o0", true) && !q.getBool("o1", true)); }
   { Preferences p; p.begin("jobs", true); check("nothing left to resume", p.getString("j0", "x") == "" && p.getString("j1", "x") == ""); }
 #if KIOSK_DEMO
   // what only the presentation firmware does: the quick timer, the member question, the sample payment, no updates
@@ -239,7 +261,7 @@ static int runTests() {
   check("the sample member number goes on to the check page", curScr == SC_CHECK);
   svc = 0; pick = 1; go(SC_PAY); evtDemoPaid(NULL); settle();
   check("the sample \"paid\" button goes to the success page", curScr == SC_SUCCESS);
-  jobs[0].st = jobs[1].st = JS_FREE; svc = 0; jobStart(0, 0); go(SC_RUN); ctl(500); evtSkip(NULL); ctl(1500);
+  jobs[0].st = jobs[1].st = JS_FREE; svc = 0; jobStart(0, 0); go(SC_RUN); ctl(7000); evtSkip(NULL); ctl(1500);
   check("the sample \"skip\" button finishes the cycle", jobs[0].st == JS_DONE);
   jobs[0].st = jobs[1].st = JS_FREE;
   strlcpy(cfg.otaUrl, "https://example.com/manifest.json", sizeof cfg.otaUrl);
@@ -258,10 +280,11 @@ static int runTests() {
   jobs[0].st = jobs[1].st = JS_FREE;
   go(SC_SERVICE); tap(160, 150); settle();
   check("choosing a machine goes straight to its programs", curScr == SC_CYCLE);
-  payOnline = false; go(SC_CYCLE); step(300); tap(160, 170); settle();
+  backendOn(false); go(SC_CYCLE); step(300); tap(160, 170); settle();
   check("a tap on a package does nothing while payments are unavailable", curScr == SC_CYCLE);
-  payOnline = true; go(SC_CYCLE); step(300); tap(160, 170); settle();
+  backendOn(true); waitReady(); go(SC_CYCLE); step(300); tap(160, 170); settle();
   check("a tap on a package opens the payment page", curScr == SC_PAY);
+  go(SC_CYCLE); step(1500);
   rl.up = false; go(SC_CYCLE); step(300); tap(160, 170); settle(); rl.up = true;
   check("a tap on a package does nothing while the controller is gone", curScr == SC_CYCLE);
   // nothing of the demo or of a membership is left on any page, in either language
@@ -288,6 +311,7 @@ static int runTests() {
     check("no page shows demo or membership text", clean);
   }
 #endif
+#if KIOSK_DEMO
   // payment success page: no button, the cycle starts by itself after 5 s and the progress page follows
   jobs[0].st = jobs[1].st = JS_FREE; svc = 0; pick = 1; go(SC_SUCCESS); step(3500);
   check("success page waits, nothing started yet", curScr == SC_SUCCESS && jobs[0].st == JS_FREE);
@@ -295,6 +319,137 @@ static int runTests() {
   check("cycle starts by itself ~5 s after the payment page", jobs[0].st == JS_RUN && curScr == SC_RUN);
   svc = 1; pick = 0; go(SC_SUCCESS); step(6500);
   check("a dry order is accepted while the wash runs", jobs[0].st == JS_RUN && jobs[1].st == JS_RUN && curScr == SC_RUN);
+#else
+  // ---- the backend end to end: a customer pays at the kiosk, the cashier starts a machine, and what must never go wrong
+  using fake::backend;
+  g_ctlEmu = true;                                                      // the relay controller answers and follows the relays
+  auto until = [&](bool (*cond)(), uint32_t maxMs) { for (uint32_t t = 0; t < maxMs && !cond(); t += 50) step(50); return cond(); };
+  auto gotoScr = [&](Scr s) { for (int i = 0; i < 60 && curScr != s; i++) { go(s); step(100); } };       // (a request during a page swap is ignored: ask again)
+  auto idle = [&]() { jobs[0].st = jobs[1].st = JS_FREE; for (auto &c : backend.cmds) if (c.status == "started" || c.status == "delivered") c.status = "done"; gotoScr(SC_IDLE); step(300); };   // (the cycles of the backend end too)
+  auto tapProgram = [&](int machine, int i) { svc = machine; gotoScr(SC_CYCLE); step(300); tap(160, 124 + 52 + i * 114); settle(); };
+  auto pending = []() { MapiPay q; mapiPayGet(&q); return q.state == MPAY_PENDING; };
+  auto eventSeen = [&](const char *type, const char *role) { for (auto &e : backend.events) if (e.find(std::string(":") + type + ":") != std::string::npos && e.find(std::string(":") + role) != std::string::npos) return true; return false; };
+
+  mapiPayCancel(); step(3000);                                          // a clean backend: no orders, commands or events from the checks above
+  backend.pays.clear(); backend.cmds.clear(); backend.events.clear(); backend.acks.clear();
+  idle();
+  tapProgram(0, 1);                                                     // Reguler: Rp 15.000, 45 minutes
+  check("a tap on a program opens the payment page", curScr == SC_PAY);
+  check("the order reaches the backend with the program id", until(pending, 8000) && backend.pays.size() == 1 && backend.pays[0].programId == "pw-reguler" && backend.pays[0].amount == 15000);
+  step(300);
+  check("the QR code of the order is shown", !lv_obj_has_flag(payQrObj, LV_OBJ_FLAG_HIDDEN) && lv_obj_has_flag(payMsg, LV_OBJ_FLAG_HIDDEN));
+  check("the heartbeat says the machine waits for a payment", [&]() { step(1100); MapiPay q; mapiPayGet(&q); return q.state == MPAY_PENDING && payWaiting(0); }());
+  std::string payId = backend.pays[0].id;
+  g_press.clear(); backend.customerPays(payId);                                          // the customer scanned the code and paid
+  check("the page goes on to the success page", until([]() { return curScr == SC_SUCCESS; }, 6000));
+  step(2000);
+  check("the cycle waits for the countdown of the success page", jobs[0].st == JS_FREE);
+  check("the START command begins the wash", until([]() { return jobs[0].st == JS_RUN; }, 8000));
+  check("for 45 minutes, with the washer's two buttons pressed", jobs[0].durMs == 45UL * 60000 && (step(6000), g_press == "12"));
+  check("it carries the id of the command, and the program's name", !strcmp(jobs[0].cmdId, backend.pays[0].cmdId.c_str()) && !strcmp(jobs[0].name, "Reguler"));
+  check("the progress page follows the success page", until([]() { return curScr == SC_RUN; }, 4000));
+  step(3000);
+  check("the backend knows it started", backend.cmd(jobs[0].cmdId) && backend.cmd(jobs[0].cmdId)->status == "started" && eventSeen("cycle_started", "washer"));
+  jobs[0].startMs = g_ms - jobs[0].durMs;                               // the time is up
+  step(4000);
+  check("the cycle ends and the backend is told", jobs[0].st != JS_RUN && backend.cmd(jobs[0].cmdId)->status == "done" && eventSeen("cycle_done", "washer"));
+  { MapiCmd again; memset(&again, 0, sizeof again); strlcpy(again.id, jobs[0].cmdId, sizeof again.id); strlcpy(again.type, "START", sizeof again.type); strlcpy(again.source, "kiosk_payment", sizeof again.source);
+    again.role = 0; again.minutes = 45; uint32_t was = jobs[0].startMs;
+    check("a command delivered again is answered but never run twice", backendCommand(again, g_ms) && jobs[0].st != JS_RUN && jobs[0].startMs == was); }
+
+  idle();
+  g_press.clear();
+  { auto &c = backend.cashierStart(1, "pd-standar", 45);                // the cashier starts the dryer from the dashboard
+    std::string id = c.id;
+    go(SC_IDLE);
+    check("a command from the cashier begins the dryer within a poll", until([]() { return jobs[1].st == JS_RUN; }, 8000));
+    step(400);
+    step(6000);
+    check("with the dryer's two buttons pressed, for the minutes of the command", jobs[1].durMs == 45UL * 60000 && g_press == "34" && !strcmp(jobs[1].name, "Standar"));
+    step(3000);
+    check("and the backend is told", backend.cmd(id)->status == "started" && eventSeen("cycle_started", "dryer"));
+    auto &c2 = backend.cashierStart(1, "pd-hangat", 30);                // a second command for a machine that runs
+    std::string id2 = c2.id;
+    step(5000);
+    check("a second command for a running machine is refused", backend.cmd(id2)->status == "rejected" && jobs[1].durMs == 45UL * 60000 && !strcmp(jobs[1].cmdId, id.c_str()));
+    backend.cashierStart(0, "unknown", 0);                              // no minutes and no known program
+    step(70000);
+    check("a command without minutes for an unknown program is refused", backend.cmds.back().status == "rejected" && jobs[0].st == JS_FREE);
+    auto &c3 = backend.cashierStart(0, "pw-hemat", 590);                // more than 8 hours
+    std::string id3 = c3.id;
+    step(5000);
+    check("an absurd duration is refused", backend.cmd(id3)->status == "rejected" && jobs[0].st == JS_FREE);
+    auto &c4 = backend.cashierStart(0, "pw-hemat", 0);                  // no minutes: the program's own
+    std::string id4 = c4.id;
+    step(5000);
+    check("a command without minutes takes the program's", backend.cmd(id4)->status == "started" && jobs[0].st == JS_RUN && jobs[0].durMs == 35UL * 60000); }
+
+  idle();
+  g_ctlEmu = false; rl.up = false;
+  { auto &c = backend.cashierStart(0, "pw-hemat", 35);
+    std::string id = c.id;
+    step(8000);
+    check("a cashier command waits a little for the relay controller", jobs[0].st == JS_FREE && backend.cmd(id)->status != "rejected");
+    step(15000);
+    check("and is refused when the controller does not come back", backend.cmd(id)->status == "rejected" && jobs[0].st == JS_FREE); }
+  g_ctlEmu = true;
+
+  // a customer who paid is never refused for a reason that passes: the money does not come back when the machine refuses
+  idle();
+  tapProgram(1, 0);                                                     // Hangat: Rp 10.000, 30 minutes
+  check("the dryer's payment page opens", curScr == SC_PAY && until(pending, 8000));
+  backend.customerPays(backend.pays.back().id);
+  g_ctlEmu = false; rl.up = false;                                      // the controller drops out right after the payment
+  step(14000);
+  check("the paid cycle waits for the controller", jobs[1].st == JS_FREE && backend.cmd(backend.pays.back().cmdId)->status != "rejected");
+  g_ctlEmu = true;
+  check("and begins when it is back", until([]() { return jobs[1].st == JS_RUN; }, 8000) && jobs[1].durMs == 30UL * 60000);
+  idle();
+
+  // leaving the payment page cancels the order, an error ends the page
+  tapProgram(0, 0);
+  check("the order is placed", until(pending, 8000));
+  tap(32, 28); settle();                                                // the back arrow
+  step(3000);
+  check("leaving the page cancels the order at the backend", curScr == SC_CYCLE && backend.pays.back().status == "cancelled");
+  backend.forceStatus = 409; backend.forceCode = "MACHINE_BUSY";
+  tap(160, 124 + 52); settle();
+  step(1500);
+  check("a refused order says why", curScr == SC_PAY && !lv_obj_has_flag(payMsg, LV_OBJ_FLAG_HIDDEN) && !strcmp(lv_label_get_text(payMsg), "Mesin sedang dipakai"));
+  step(5000);
+  check("and the page goes back to the programs", curScr == SC_CYCLE);
+  backend.forceStatus = 0;
+  idle();
+
+  // the backend changes the programs while the programs are on the screen
+  svc = 0; go(SC_CYCLE); step(300);
+  backend.progs[0].push_back({ "pw-baru", "washer", "Selimut", 30000, 90, true });
+  backend.progs[0].push_back({ "pw-baru2", "washer", "Sepatu", 25000, 40, true });
+  backend.cfgVersion[0] = 9;
+  backendOn(true);                                                      // (a new set of credentials makes the client read the config again)
+  check("new programs reach the page that lists them", until([]() { return svcN[0] == 5; }, 10000) && (settle(), step(800), curScr == SC_CYCLE) && !strcmp(svcOpts[0][4].name, "Sepatu"));
+  g_ctlEmu = false; rl.up = true; rl.helloOk = true;
+  idle();
+#endif
+  // ---- the Wi-Fi sign at the top of the pages, the opening of the first page, and a page swap that never ends
+  {
+    go(SC_SERVICE); step(1300);
+    struct L { int rssi, level; } ls[] = { { -50, 4 }, { -60, 3 }, { -70, 2 }, { -80, 1 } };
+    bool bars = true;
+    for (auto &x : ls) { WiFi.rssi = x.rssi; step(1200); bars = bars && wifiLevel == x.level && lv_obj_has_flag(wfSlash, LV_OBJ_FLAG_HIDDEN); }
+    check("the Wi-Fi sign shows 4, 3, 2 and 1 bars as the signal weakens", bars);
+    WiFi.up = false; step(1200);
+    check("no connection: the sign has no lit bar and a red slash", wifiLevel == -1 && !lv_obj_has_flag(wfSlash, LV_OBJ_FLAG_HIDDEN));
+    WiFi.up = true; WiFi.rssi = -58; step(1200);
+    check("and it comes back with the connection", wifiLevel == 3 && lv_obj_has_flag(wfSlash, LV_OBJ_FLAG_HIDDEN));
+    go(SC_IDLE); step(300);
+    uint32_t began = homeBegin;
+    step(30000);
+    check("the opening of the first page plays once, not again after a quiet time", homeBegin == began);
+    go(SC_SERVICE); step(300);
+    check("and the pages answer again", curScr == SC_SERVICE);
+    go(SC_IDLE); step(300);
+  }
   jobs[0].st = jobs[1].st = JS_FREE; jobSave(0, g_ms); jobSave(1, g_ms);
   printf(fails ? "SIM TESTS FAILED\n" : "SIM TESTS PASSED\n");
   return fails ? 1 : 0;
@@ -305,7 +460,8 @@ static int runTests() {
 static int runBench(int secs) {
   setup(); settle();
 #if !KIOSK_DEMO
-  strlcpy(payQr, FAKE_QRIS, sizeof payQr);
+  backendProgramsReset(); backendOn(true); waitReady();
+  payOpt = svcOpts[0][1];
 #endif
   struct B { const char *n; int scr; };
   const B list[] = { { "idle", SC_IDLE }, { "service", SC_SERVICE }, { "pay", SC_PAY }, { "run-wash", SC_RUN }, { "done", SC_DONE } };
@@ -315,7 +471,11 @@ static int runBench(int secs) {
     go((Scr)b.scr); step(600);
     int frames = 0; auto t0 = std::chrono::steady_clock::now();
     double lim = secs;
-    while (std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() < lim) { g_ms += 16; loop(); frames++; }
+    while (std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() < lim) { g_ms += 16;
+#if !KIOSK_DEMO
+      mapiStep(g_ms);
+#endif
+      loop(); frames++; }
     double el = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     printf("bench %-9s %6.2f ms/frame (%d frames)\n", b.n, el * 1000 / frames, frames);
   }
@@ -345,7 +505,7 @@ static int runFrames(int argc, char **argv) {
     lv_disp_trig_activity(NULL);
     showScreen(SC_SERVICE);
     for (int i = 0; i < n; i++) { step(stepMs); char nm[32]; snprintf(nm, sizeof nm, "flood-%03d", i); rawShot(dir, nm); }
-    printf("flood frames: %d, busy=%d screen=%d\n", n, (int)busy, (int)curScr);
+    printf("frames: %d, screen=%d\n", n, (int)curScr);
   }
   return 0;
 }
@@ -367,7 +527,7 @@ int main(int argc, char **argv) {
   settle();
 #if !KIOSK_DEMO
   rl.up = true; rl.helloOk = true; strlcpy(rl.fw, "0.3.0", sizeof rl.fw);     // a controller that answers
-  payOnline = true; strlcpy(payQr, FAKE_QRIS, sizeof payQr);                    // and a payment backend, with the made-up QR of the pictures
+  backendProgramsReset(); backendOn(true); waitReady();                         // and a backend: three programs per machine, the made-up QR of the pictures for every order
   g_ctlEmu = true;
 #endif
   shot(dir, "idle", 3600);                                        // the opening takes 3 s; the step loop is running
@@ -378,6 +538,8 @@ int main(int argc, char **argv) {
   svc = 1; pick = 1; go(SC_CYCLE); shot(dir, "cycle-dry");
   { static const Opt many[4] = { { "Hemat", 12000, 35 }, { "Reguler", 15000, 45 }, { "Intensif", 20000, 60 }, { "Selimut & bedcover", 35000, 90 } };   // a backend config can bring any number of programs
     Opt keep[MAX_OPTS]; memcpy(keep, svcOpts[0], sizeof keep); uint8_t kn = svcN[0];
+    static const Opt five[5] = { { "Hemat", 12000, 35 }, { "Reguler", 15000, 45 }, { "Intensif", 20000, 60 }, { "Selimut & bedcover", 35000, 90 }, { "Sepatu", 25000, 40 } };   // the most the kiosk lists
+    optsSet(0, five, 5); svc = 0; go(SC_CYCLE); shot(dir, "cycle-5programs");
     optsSet(0, many, 4); svc = 0; go(SC_CYCLE); shot(dir, "cycle-4programs");
     optsSet(0, many, 2); svc = 0; go(SC_CYCLE); shot(dir, "cycle-2programs");
     optsSet(0, keep, kn); }
@@ -385,11 +547,22 @@ int main(int argc, char **argv) {
   { bool d = cfg.demo, u = rl.up, h = rl.helloOk; cfg.demo = false; rl.up = false; rl.helloOk = false; svc = 1; go(SC_CYCLE); shot(dir, "cycle-not-ready"); cfg.demo = d; rl.up = u; rl.helloOk = h; }
 #else
   { g_ctlEmu = false; rl.up = false; rl.helloOk = false; svc = 1; go(SC_CYCLE); shot(dir, "cycle-not-ready"); rl.up = true; rl.helloOk = true; g_ctlEmu = true; }
-  { payOnline = false; svc = 0; go(SC_CYCLE); shot(dir, "cycle-no-payment"); payOnline = true; }        // what a kiosk shows until it is connected to the payment backend
+  { backendOn(false); svc = 0; go(SC_CYCLE); shot(dir, "cycle-no-payment"); backendOn(true); waitReady(); }        // what a kiosk shows until it is connected to the payment backend
 #endif
+#if KIOSK_DEMO
   svc = 0; pick = 1; go(SC_PAY);   shot(dir, "pay", 600);
   go(SC_SUCCESS); shot(dir, "success", 1000);
   goRun(); settle();
+#else
+  svc = 0; pick = 1; payOpt = svcOpts[0][1]; go(SC_PAY);                          // the order is placed, the backend makes the QR
+  for (int i = 0; i < 100 && lv_obj_has_flag(payQrObj, LV_OBJ_FLAG_HIDDEN); i++) step(50);
+  shot(dir, "pay", 600);
+  fake::backend.customerPays(fake::backend.pays.back().id);                          // the customer pays: the success page, then the START command begins the wash
+  for (int i = 0; i < 100 && curScr != SC_SUCCESS; i++) step(50);
+  shot(dir, "success", 1000);
+  for (int i = 0; i < 200 && curScr != SC_RUN; i++) step(50);
+  settle();
+#endif
   jobs[0].startMs = g_ms - jobs[0].durMs * 45 / 100; step(1200);
   shot(dir, "run-wash", 300);
   svc = 1; pick = 1; jobStart(1, 1); jobs[1].startMs = g_ms - jobs[1].durMs * 30 / 100; showScreen(SC_RUN); settle();
@@ -414,6 +587,8 @@ int main(int argc, char **argv) {
 #endif
   go(SC_PIN); shot(dir, "pin", 500);
   go(SC_SETTINGS); shot(dir, "settings", 600);
+  for (uint32_t i = 0; i < lv_obj_get_child_cnt(lv_scr_act()); i++) { lv_obj_t *c = lv_obj_get_child(lv_scr_act(), i); if (lv_obj_get_height(c) == 382) lv_obj_scroll_by(c, 0, -240, LV_ANIM_OFF); }
+  shot(dir, "settings-bottom", 300);                                  // the list scrolled down: the brightness slider, the language, the reset
   go(SC_WIFI); shot(dir, "wifi", 600);
   evtScan(NULL); step(1500); shot(dir, "wifi-list", 600);
   go(SC_SETTINGS); openEdit("Pemilik", "Nama pemilik atau usaha", cfg.owner, sizeof cfg.owner, false, false, 0, SC_SETTINGS, onCfgSaved); settle(); shot(dir, "edit", 500);

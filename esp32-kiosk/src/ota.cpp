@@ -26,6 +26,7 @@ static uint8_t failCount = 0;
 static bool gFleet = false;                        // manifest URL is a self-hosted .../ota/manifest.json: identify this kiosk and send heartbeats
 static uint32_t nextBeatMs = OTA_FIRST_BEAT_MS;
 static volatile bool beatBusy = false;
+static volatile bool gNeedRoom = false;                // a TLS session is due but the heap is too small for it while the Machine API connection is open
 static bool ntpStarted = false, healthDone = false, pendingFlag = false, forceCheck = false;
 
 // ---------------------------------------------------------------- version helpers
@@ -304,22 +305,26 @@ void otaConfigure(const char *url) {
 
 void otaForceCheck() { forceCheck = true; }
 
+bool otaNetBusy() { return gNeedRoom || beatBusy || ota.state == OTA_CHECKING || ota.state == OTA_DOWNLOADING || ota.state == OTA_VERIFYING; }
+
 void otaTick(uint32_t nowMs, bool wifiUp, bool canCheck) {
+  gNeedRoom = false;
   if (wifiUp && !ntpStarted) {
     configTime(OTA_TZ_SECONDS, 0, "pool.ntp.org", "time.google.com");
     ntpStarted = true;
   }
   if (!gManifestUrl[0]) return;
-  if (gFleet && wifiUp && !beatBusy && nowMs >= nextBeatMs && ota.state != OTA_CHECKING && ota.state != OTA_DOWNLOADING && ota.state != OTA_VERIFYING &&
-      ESP.getMaxAllocHeap() >= 60000) {
-    beatBusy = true;
-    nextBeatMs = nowMs + OTA_BEAT_MS;
-    xTaskCreatePinnedToCore(beatTask, "ota_beat", 10240, NULL, 1, NULL, 0);
+  if (gFleet && wifiUp && !beatBusy && nowMs >= nextBeatMs && ota.state != OTA_CHECKING && ota.state != OTA_DOWNLOADING && ota.state != OTA_VERIFYING) {
+    if (ESP.getMaxAllocHeap() >= 60000) {
+      beatBusy = true;
+      nextBeatMs = nowMs + OTA_BEAT_MS;
+      xTaskCreatePinnedToCore(beatTask, "ota_beat", 10240, NULL, 1, NULL, 0);
+    } else gNeedRoom = true;
   }
   if (ota.state == OTA_ERROR || ota.state == OTA_IDLE) {
     bool due = forceCheck || (nowMs >= nextCheckMs);
     if (due && wifiUp && canCheck && ota.state != OTA_CHECKING) {
-      if (ESP.getMaxAllocHeap() < 60000) return;     // not enough room for a TLS session
+      if (ESP.getMaxAllocHeap() < 60000) { gNeedRoom = true; return; }     // not enough room for a TLS session: the Machine API connection lets go of its memory
       forceCheck = false;
       static const uint32_t backoff[4] = { OTA_CHECK_MS, 3600000UL, 7200000UL, 14400000UL };
       nextCheckMs = nowMs + (failCount ? backoff[failCount > 3 ? 3 : failCount] : OTA_CHECK_MS);

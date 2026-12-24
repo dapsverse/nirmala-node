@@ -39,10 +39,10 @@ bool rlRelay(uint8_t on, uint8_t, uint16_t) { g_cmdOn = on; return true; } void 
 bool rlAllOff() { g_cmdOn = 0; g_allOff++; return true; } bool rlStatus() { return true; }
 RlMeter rlMeters[2]; void rlMeterAsk(uint8_t) {} bool rlMeterAddr(uint8_t) { return true; }
 
-// The kiosk firmware has no QRIS of its own (the payment backend gives one per order). The preview plays that backend: it is online, and the order's
-// QR is a made-up one (fake_qris.h), so that tools/dashboard-shots/sheets.py (which fails the run if any published frame decodes to anything else)
-// can still check that no real merchant's code is ever published.
-#include "fake_qris.h"
+// The kiosk firmware has no QRIS of its own (the payment backend gives one per order). The preview plays that backend (sim_backend.h: the kiosk's real
+// Machine API client against a fake Nirmala server): it is online, and the order's QR is a made-up one (fake_qris.h), so that
+// tools/dashboard-shots/sheets.py (which fails the run if any published frame decodes to anything else) can still check that no real merchant's code is ever published.
+#include "sim_backend.h"
 #include "../../esp32-kiosk/src/main.cpp"
 #include "../../esp32-kiosk/src/i18n.cpp"
 
@@ -59,9 +59,22 @@ static bool g_up = false;
 
 // the emulated controller always answers and follows the last relay command
 static void controllerTick() { rl.up = true; rl.helloOk = true; rl.mask = g_cmdOn; strlcpy(rl.fw, "0.3.0", sizeof rl.fw); }
-static void step(uint32_t ms) { for (uint32_t t = 0; t < ms; t += 5) { g_ms += 5; controllerTick(); loop(); } }
-static void settle() { int guard = 0; while (busy && guard++ < 2000) step(5); }
+static void step(uint32_t ms) { for (uint32_t t = 0; t < ms; t += 5) { g_ms += 5; controllerTick(); mapiStep(g_ms); loop(); } }
+static void settle() { step(20); }
 static void go(Scr s) { showScreen(s); settle(); }
+static bool g_backendOn = false;
+static void previewBackend(bool on) {                          // the preview's backend is online, or (for one scene) not reachable
+  if (on == g_backendOn) return;
+  g_backendOn = on;
+  backendOn(on);
+  for (int i = 0; on && i < 400 && !(mapiRoleReady(0) && mapiRoleReady(1)); i++) step(50);
+  step(300);
+}
+static void placeOrder(int machine, int program) {            // what a tap on a program does: the order is placed and the backend makes the QR
+  svc = machine; pick = program; payOpt = svcOpts[machine][program];
+  go(SC_PAY);
+  for (int i = 0; i < 100 && lv_obj_has_flag(payQrObj, LV_OBJ_FLAG_HIDDEN); i++) step(50);
+}
 
 // every kiosk page (the Scr enum in main.cpp) plus the states worth looking at; the order is what the dashboard shows
 static const char *SCENES[] = {
@@ -86,9 +99,11 @@ EMSCRIPTEN_KEEPALIVE void sim_init(int lang, int theme) {
   g_nvs["washable/lang"] = lang ? "1" : "0";
   g_nvs["washable/theme"] = theme ? "1" : "0";
   controllerTick();
-  payOnline = true; strlcpy(payQr, FAKE_QRIS, sizeof payQr);      // the backend of the preview: connected, with a made-up QR for every order
   setup();
   settle();
+  backendProgramsReset();                                         // the backend of the preview: connected, three programs per machine, a made-up QR for every order
+  g_backendOn = false;
+  previewBackend(true);
   lv_indev_drv_init(&webIndev);
   webIndev.type = LV_INDEV_TYPE_POINTER;
   webIndev.read_cb = webTouchRead;
@@ -139,16 +154,18 @@ static void demoHealth(int level) {  // 0 healthy, 1 attention (watchdog reset, 
 // jump to a screen and load the sample data the documentation screenshots use
 EMSCRIPTEN_KEEPALIVE void sim_scene(int id) {
   if (!g_up) return;
-  jobs[0].st = jobs[1].st = JS_FREE; payOnline = true;
+  jobs[0].st = jobs[1].st = JS_FREE;
+  mapiPayCancel(); fake::backend.cmds.clear(); fake::backend.pays.clear(); step(100);     // a scene starts from a backend with no orders and no commands
+  previewBackend(id != 5);
   switch (id) {
     case 0: go(SC_IDLE); break;
     case 1: go(SC_ABOUT); go(SC_IDLE); step(3300); evtMenu(NULL); break;                       // the dropdown opens over the idle page
     case 2: go(SC_SERVICE); break;
     case 3: svc = 0; pick = 1; go(SC_CYCLE); break;
     case 4: svc = 1; pick = 1; go(SC_CYCLE); break;
-    case 5: payOnline = false; svc = 0; pick = 1; go(SC_CYCLE); break;                         // what a kiosk shows until it is connected to the payment backend
-    case 6: svc = 0; pick = 1; go(SC_PAY); break;
-    case 7: svc = 0; pick = 1; go(SC_SUCCESS); break;
+    case 5: svc = 0; pick = 1; go(SC_CYCLE); break;                                            // what a kiosk shows until it is connected to the payment backend
+    case 6: placeOrder(0, 1); break;
+    case 7: placeOrder(0, 1); fake::backend.customerPays(fake::backend.pays.back().id); for (int i = 0; i < 100 && curScr != SC_SUCCESS; i++) step(50); break;       // paid: the START command follows
     case 8: svc = 0; pick = 1; jobStart(0, 1); jobs[0].startMs = g_ms - jobs[0].durMs * 45 / 100; go(SC_RUN); break;
     case 9: svc = 1; pick = 1; jobStart(1, 1); jobs[1].startMs = g_ms - jobs[1].durMs * 30 / 100; go(SC_RUN); break;
     case 10: svc = 0; jobs[0].st = JS_DONE; go(SC_DONE); break;

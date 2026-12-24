@@ -13,6 +13,7 @@
 #ifndef RELAY_LINK_ENABLED
 #define RELAY_LINK_ENABLED 1
 #endif
+#define RELAY_CHANNEL_MASK 0x0F      // the controller has 4 relays (CTRL_RELAYS in promini-relay): it refuses a command that names a channel above that (nack bad_ch)
 #define RL_HB_MS        1000     // heartbeat period
 #define RL_TIMEOUT_MS   3000     // no frame for this long = link down
 #define RL_ACK_MS       300      // command retry interval

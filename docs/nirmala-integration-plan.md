@@ -35,7 +35,7 @@ New problems found in the spec:
 
 ## 1. Where we really are
 
-The kiosk today is a **polished UI prototype with solid machine-safety logic, but no backend client at all**.
+The kiosk today is a **polished UI with solid machine-safety logic and, since kiosk 1.6.0, a Machine API client** (signing, heartbeat, config, commands, ack, events, payments; see Phases 1-4 below). The table that follows is the state *before* that work, kept for the record: rows that 1.6.0 changed are marked.
 
 | Area | Today | Guide expects |
 |---|---|---|
@@ -106,8 +106,9 @@ Sizes are rough relative sizes (S = days, M = about a week, L = several weeks), 
 - Clock: NTP at boot plus `X-Server-Time` sync, one retry on `TIMESTAMP_SKEW`.
 - Persistent event queue (ring buffer in flash, monotonically increasing `seq`, delete only after 200) and persistent executed-command ids.
 - Backoff 1-30 s with jitter, shared by every call.
+  **Done 2026-12-24 (kiosk 1.6.0):** `esp32-kiosk/src/mapi_sign.h`, `mapi_json.h`, `mapi_http.h`, `machine_api.cpp` (portable core) and `mapi_esp32.cpp` (device). Signing checked with RFC 4231 and the guide's two vectors; the base URL setting is the existing `apiurl` (empty = `https://backend-nirmalah.web.id`); `TIMESTAMP_SKEW` is corrected once from `server_time`; backoff 1-30 s with jitter; 401/403 stop the retries for 30 s. The persistent *event queue* is a RAM ring (events are re-sent until the server answers, but a power cut loses the unsent ones; the `boot`/`power_restored` events cover that), and the last 8 executed command ids are kept in flash.
 
-**Phase 2: a Machine API simulator (M).** Extend the Node/Fastify stack here with a mock of `/config`, `/payments`, `/commands`, `/commands/{id}/ack`, `/events`, `/heartbeat`, with HMAC verification, fake QRIS, a "mark as paid" button and fault injection (expired QR, door open, 5xx, clock skew). Lets firmware and the FE team test before the SaaS backend exists, and doubles as the acceptance harness for §12 of the guide.
+**Phase 2: a Machine API simulator (M).** *(Done differently, 2026-12-24: a fake backend in C++, `tools/sim/mapi_fake.h`, used by the host tests and by the screen simulators. It checks the identity headers, the signature, the clock and the nonce like the real server, and has the same endpoints, a cashier start, a customer who pays, and fault injection. No Node simulator was built.)* Extend the Node/Fastify stack here with a mock of `/config`, `/payments`, `/commands`, `/commands/{id}/ack`, `/events`, `/heartbeat`, with HMAC verification, fake QRIS, a "mark as paid" button and fault injection (expired QR, door open, 5xx, clock skew). Lets firmware and the FE team test before the SaaS backend exists, and doubles as the acceptance harness for §12 of the guide.
 
 **Phase 3: kiosk flows (L).**
 - Programs, prices and minutes from `/config` (ETag, reload only on Splash); `relay_profile` selects the phase table; replace placeholder tables with real sequences.
@@ -116,6 +117,8 @@ Sizes are rough relative sizes (S = days, M = about a week, L = several weeks), 
 - Command handling: `START` validation (dedupe, expiry, idle, door), ACK, auto-start, `STOP/LOCK/UNLOCK/REFRESH_CONFIG/REBOOT/ROTATE_SECRET` (atomic flash write before ACK).
 - States and screens: `awaiting_payment`, `error`, `locked`, offline screen (>5 min), disabled screen.
 - Events: `boot`, `power_restored`, `cycle_*`, `door_*`, `fault*`, `config_applied`.
+
+**Phase 3 and 4, state at kiosk 1.6.0:** done: programs from `/config` (ETag, up to 5 per machine), payment page (`client_ref`, QR, countdown, 2 s poll, cancel, error texts), `START` handling (dedupe, expiry, busy, controller not ready, auto-start, ack `started`/`done`), states in the heartbeat (`idle`, `awaiting_payment`, `running`, `error`), events `boot`, `power_restored`, `cycle_started`, `cycle_done`, one persistent HTTPS connection for both roles, short poll. Not done: door sensor, `STOP/LOCK/UNLOCK/REBOOT/ROTATE_SECRET`, `relay_profile`, `locked`/offline/disabled screens, `config_applied`, `fault` events.
 
 **Phase 4: transport and offline behaviour (M-L).** Long-poll + HTTP heartbeat for both roles (the spec has no WebSocket); test heap with the real TLS sessions; rate-limit compliance; Wi-Fi unplug tests at the three points listed in the guide; resume-after-power-cut event.
 

@@ -81,5 +81,5 @@ struct SerialStub {
 };
 extern SerialStub Serial;
 inline void configTime(long, int, const char *, const char * = nullptr) {}
-struct EspStub { uint32_t getFreeHeap() { return 168000; } uint32_t getMaxAllocHeap() { return 110000; } void restart() {} };
+struct EspStub { uint32_t getFreeHeap() { return 168000; } uint32_t getMaxAllocHeap() { return 110000; } uint32_t getMinFreeHeap() { return 150000; } void restart() {} };
 static EspStub ESP;
