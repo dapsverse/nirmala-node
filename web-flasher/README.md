@@ -11,17 +11,26 @@ It is the `/flasher` page of the [Nirmala node website](../ota-dashboard/README.
 
 ## Kiosk settings
 
-The kiosk card has a form for everything the kiosk needs, so nobody has to type it on the touch screen:
-Wi-Fi name and password, machine ID, owner, owner ID, API URL and key, update (OTA) manifest URL, admin PIN, language, theme, brightness and demo mode.
-The API URL and key are saved on the kiosk, but the current firmware does not call a server with them yet.
+The kiosk card has a short form for what is hard to type on the touch screen, so nobody has to:
 
-- Fill it in, press **Install**, and close the installer window when it says *Installation complete*: the page then sends the settings over the same USB cable. **Send settings only** does that without installing (kiosk firmware 1.3.0 or newer).
+- **From the Nirmala dashboard**: the *Set Code*, the *Outlet ID* and the two *device secrets* (washer, "Cuci", and dryer, "Kering") that the dashboard shows when a set is created. They are the kiosk's identity in the [Machine API](https://backend-nirmalah.web.id/api/docs/openapi.json): the set code and outlet go into the `X-Set-Code` and `X-Outlet-Id` headers, and each machine signs its requests with its own secret.
+  **Copy the whole credentials box and paste it into any of the four fields**: the page sorts the values out by what they look like and by the words *Cuci* / *Kering*, and says what it filled in. A single value is an ordinary paste.
+- **Wi-Fi**: network name and password.
+- **Kiosk admin PIN**: 6 digits; a new kiosk uses `123456`. It opens Settings on the kiosk's screen and its PC web form.
+- **More options** (closed until opened, or until something in it is wrong): the update (OTA) manifest URL, and demo mode.
+
+The kiosk still takes more over this cable (owner, API URL and key, language, theme, brightness: see `RULES` in [esp32-kiosk/src/provision.h](../esp32-kiosk/src/provision.h)), but the page does not ask for them: the Machine API replaces the old owner ID and API key, and the rest is quick to set on the kiosk itself.
+
+- Fill it in, press **Install**, and close the installer window when it says *Installation complete*: the page then sends the settings over the same USB cable. **Send settings only** does that without installing (kiosk firmware 1.4.0 or newer; an older kiosk refuses the credentials, so press **Install** first).
 - An empty field keeps what the kiosk has. With a Wi-Fi name, the password is always sent (empty for an open network).
-- A kiosk with its own admin PIN takes changes only with that PIN (**Current admin PIN**); 5 wrong tries lock this for a minute. Forgotten PIN: install with *Erase device* ticked.
-- The values stay in your browser and go straight to the board. They are not stored, not uploaded and never part of the published firmware.
-- The kiosk applies all of them together or none, with the same limits as its PC web form, and reports whether it joined the Wi-Fi.
+- The page tidies what was copied (spaces, line breaks, upper or lower case) and checks each value before anything is installed: a set code like `SET-7KQ2`, an outlet that is a UUID, secrets of 64 hexadecimal characters, and two different secrets. The kiosk checks them again.
+- The kiosk is named after its set: with `SET-7KQ2` its machine ID is `7KQ2`, so its screen says *Mesin 7KQ2* and its web form is `nirmala-7kq2.local`. The machine ID also labels the kiosk in the fleet dashboard.
+- After saving, the page asks the kiosk once more and reports whether it joined the Wi-Fi, which of the four credentials it holds (it never gives a value back, only a yes or no for each) and whether it still has the factory PIN.
+- A kiosk with its own admin PIN takes changes only with that PIN: the field *Current admin PIN* appears when it is needed; 5 wrong tries lock this for a minute. Forgotten PIN: install with *Erase device* ticked.
+- The values stay in your browser and go straight to the board. They are not stored, not uploaded and never part of the published firmware. On the kiosk they sit in its flash like the Wi-Fi password, unencrypted (see [production readiness](../docs/production-readiness.md)).
+- The kiosk applies all of them together or none, with the same limits as its PC web form.
 
-Protocol: `cfg` frames on the kiosk's serial port ([esp32-kiosk/src/provision.h](../esp32-kiosk/src/provision.h), page side `provision.js`). `test/provision.test.mjs` runs both against each other.
+Protocol: `cfg` frames on the kiosk's serial port ([esp32-kiosk/src/provision.h](../esp32-kiosk/src/provision.h), page side `provision.js`). `test/provision.test.mjs` runs both against each other, with made-up credentials of the right shape.
 
 ## Choose the relay driver's board
 

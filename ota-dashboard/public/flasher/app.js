@@ -2,7 +2,7 @@
 // Text for the page is chosen with t(english, indonesian); the messages of the USB modules go through translateMessage (messages.js).
 import { parseHex, flashAvr, checkClock, FlashError } from './avr-flash.js';
 import { RelayTester } from './relay-tester.js';
-import { KioskSetup, collect } from './provision.js';
+import { KioskSetup, collect, parseCredentials, CREDENTIALS } from './provision.js';
 import { t, getLang, locale, onLang } from './site.js';
 import { translateMessage } from './messages.js';
 
@@ -229,7 +229,6 @@ function paintStatus() {
 function readForm() {
   const values = Object.fromEntries(new FormData(form));
   const { settings, errors } = collect(values);
-  if (form.elements.bright.validity.badInput) errors.bright = 'From 20 to 100.';        // letters in a number field read as empty
   if (values.oldpin && !/^\d{6}$/.test(values.oldpin)) errors.oldpin = 'The PIN is exactly 6 digits.';
   form.querySelectorAll('.problem').forEach((el) => el.remove());
   for (const field of form.elements) {
@@ -242,10 +241,50 @@ function readForm() {
     problem.textContent = explain(errors[field.name]);
     field.parentElement.append(problem);
   }
+  if (['otaurl', 'demo'].some((name) => name in errors)) $('#more').open = true;     // a problem must not hide in a closed section
   const ok = Object.keys(errors).length === 0;
   installButton.disabled = sending || !ok;
   sendButton.disabled = sending || !supported || !ok || settings.length === 0;
   return { settings, pin: values.oldpin ?? '', ok };
+}
+
+// The credentials by name, for "the kiosk still lacks ...".
+const CREDENTIAL_NAMES = {
+  setcode: { en: 'Set Code', id: 'Set Code' },
+  outlet: { en: 'Outlet ID', id: 'Outlet ID' },
+  secw: { en: 'the washer secret', id: 'secret Cuci' },
+  secd: { en: 'the dryer secret', id: 'secret Kering' },
+};
+
+// What the page tells the user once the settings are saved: sentences in both languages, and whether anything still needs attention.
+// The kiosk's own answer (after saving) is the proof: it says which credentials it holds, but never what they are.
+function followUp(settings, result) {
+  const sent = settings.map(([key]) => key);
+  const notes = [{ en: 'Settings saved on the kiosk.', id: 'Pengaturan tersimpan di kios.' }];
+  if (sent.includes('ssid')) {
+    notes.push(result.wifi === 'ok'
+      ? { en: 'It is connected to the Wi-Fi.', id: 'Kios tersambung ke Wi-Fi.' }
+      : {
+        en: 'It has not joined the Wi-Fi yet. Check the network name and password, and that it is a 2.4 GHz network.',
+        id: 'Kios belum tersambung ke Wi-Fi. Periksa nama jaringan dan kata sandinya, dan pastikan jaringannya 2,4 GHz.',
+        warn: true,
+      });
+  }
+  if (CREDENTIALS.some(([key]) => sent.includes(key)) && result.cred !== undefined) {
+    const lacking = CREDENTIALS.filter(([, bit]) => !(result.cred & bit)).map(([key]) => CREDENTIAL_NAMES[key]);
+    notes.push(lacking.length === 0
+      ? { en: 'All four dashboard credentials are on the kiosk.', id: 'Keempat kredensial dari dashboard sudah ada di kios.' }
+      : {
+        en: `The kiosk still lacks ${lacking.map((name) => name.en).join(', ')}. Fill in and send again.`,
+        id: `Kios masih belum punya ${lacking.map((name) => name.id).join(', ')}. Isi lalu kirim lagi.`,
+        warn: true,
+      });
+  }
+  if (result.ownPin === false) {
+    notes.push({ en: 'The kiosk still has the factory PIN (123456). Enter a new PIN and send again.', id: 'Kios masih memakai PIN bawaan (123456). Isi PIN baru, lalu kirim lagi.', warn: true });
+  }
+  if (!notes.some((note) => note.warn)) notes.push({ en: 'Plug the IO3 wire back in.', id: 'Pasang kembali kabel IO3.' });
+  return notes;
 }
 
 async function sendSettings(port) {
@@ -265,15 +304,15 @@ async function sendSettings(port) {
     sending = false;
     readForm();
   }
-  if (failure) return status(() => portProblem(failure), 'error');
-  const wifiSent = settings.some(([key]) => key === 'ssid');
-  if (wifiSent && result.wifi !== 'ok') {
-    status(() => t('Settings saved, but the kiosk has not joined the Wi-Fi yet. Check the network name and password, and that it is a 2.4 GHz network.',
-      'Pengaturan tersimpan, tetapi kios belum tersambung ke Wi-Fi. Periksa nama jaringan dan kata sandinya, dan pastikan jaringannya 2,4 GHz.'), 'warn');
-  } else {
-    status(() => t(`Settings saved on the kiosk${wifiSent ? ', and it is connected to the Wi-Fi' : ''}. Plug the IO3 wire back in.`,
-      `Pengaturan tersimpan di kios${wifiSent ? ', dan kios tersambung ke Wi-Fi' : ''}. Pasang kembali kabel IO3.`), 'done');
+  if (failure) {
+    if (failure.needsPin) {                                        // the one field that is not shown until it is needed
+      $('#oldpin-row').hidden = false;
+      form.elements.oldpin.focus();
+    }
+    return status(() => portProblem(failure), 'error');
   }
+  const notes = followUp(settings, result);
+  status(() => notes.map((note) => t(note.en, note.id)).join(' '), notes.some((note) => note.warn) ? 'warn' : 'done');
 }
 
 // The installer is a window of its own that holds the port. Send the settings when it closes after a successful install.
@@ -301,7 +340,32 @@ sendButton.addEventListener('click', async () => {
   await sendSettings(port);
 });
 form.addEventListener('submit', (event) => event.preventDefault());
-form.addEventListener('input', readForm);
+form.addEventListener('input', () => {
+  if (pasted) { pasted = null; paintPasteNote(); }
+  readForm();
+});
+
+// The dashboard's credentials box copied whole and pasted into any of its four fields fills all four. One value is an ordinary paste.
+let pasted = null;                                                 // the fields the last paste filled, so the note can be said again in the other language
+function paintPasteNote() {
+  const note = $('#paste-note');
+  note.hidden = !pasted;
+  if (!pasted) return;
+  note.textContent = t(`Filled in from what you pasted: ${pasted.map((key) => CREDENTIAL_NAMES[key].en).join(', ')}.`,
+    `Terisi dari yang Anda tempel: ${pasted.map((key) => CREDENTIAL_NAMES[key].id).join(', ')}.`);
+}
+for (const [name] of CREDENTIALS) {
+  form.elements[name].addEventListener('paste', (event) => {
+    const found = parseCredentials(event.clipboardData?.getData('text'));
+    const keys = CREDENTIALS.map(([key]) => key).filter((key) => key in found);
+    if (keys.length < 2) return;
+    event.preventDefault();
+    for (const key of keys) form.elements[key].value = found[key];
+    pasted = keys;
+    paintPasteNote();
+    readForm();
+  });
+}
 $('#reveal').addEventListener('change', (event) => {
   form.querySelectorAll('[data-secret]').forEach((field) => { field.type = event.target.checked ? 'text' : 'password'; });
 });
@@ -342,6 +406,7 @@ onLang(() => {
   paintProgress();
   paintSay();
   paintStatus();
+  paintPasteNote();
   paintBuild();
   paintHint();
   for (const el of document.querySelectorAll('[data-version]')) if (build[el.dataset.version]) el.textContent = `firmware ${build[el.dataset.version]}`;

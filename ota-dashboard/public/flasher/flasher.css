@@ -69,6 +69,11 @@ h3 { font-size: 24px; }
 .settings [aria-invalid="true"] { border-color: var(--bad); }
 .settings .problem { color: var(--bad); font-size: 13px; font-weight: 700; }
 .settings .reveal { flex-direction: row; justify-content: flex-start; align-items: center; gap: 8px; margin-top: 16px; cursor: pointer; }
+.settings .creds input { font: 14.5px var(--mono); }
+.settings .more { margin-top: 18px; }
+.settings .more > summary { cursor: pointer; color: var(--c); font: 600 17px var(--display); }
+.settings .more > summary:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; border-radius: 6px; }
+.settings .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: 10px 14px; margin-top: 12px; }
 #send-settings { margin-top: 16px; }
 #setup-status:not(:empty) { margin-top: 12px; }
 #setup-status[data-state="done"] { color: var(--ok); }

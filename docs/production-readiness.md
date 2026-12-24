@@ -29,7 +29,7 @@ Status: **fixed** = in the code and built/tested here; **open** = needs a decisi
 | OTA signing | Firmware is **not signed**: a compromised GitHub account could push firmware to every kiosk | **open** (add ECDSA P-256 signature check; keep the private key outside GitHub) |
 | Web form | HTTP Basic over plain HTTP, lockout after 5 tries, only while an admin page is open | acceptable on a trusted LAN; **open**: HTTPS if the network is shared |
 | Admin PIN | Default `123456` (the settings page warns) | **open**: force a change on first use |
-| Flash protection | Secrets (API key, Wi-Fi password) are stored unencrypted in NVS | **open**: ESP32 flash encryption + secure boot v2 for machines in public places (irreversible eFuses: decide per fleet) |
+| Flash protection | Secrets (the two Machine API device secrets, Wi-Fi password, API key) are stored unencrypted in NVS and in its checksummed flash mirror | **open**: ESP32 flash encryption + secure boot v2 for machines in public places (irreversible eFuses: decide per fleet) |
 
 ## Open items that need your decision or external parts
 

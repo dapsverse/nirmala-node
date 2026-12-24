@@ -100,6 +100,7 @@ Sizes are rough relative sizes (S = days, M = about a week, L = several weeks), 
 
 **Phase 1: Machine API client foundations (M).**
 - Settings (per the 2026-11-20 spec): `outlet_id`, `set_code`, **two** 64-hex device secrets (washer, dryer), API base URL; fix field sizes; secrets shown once. Signing takes a role and picks its secret.
+  **Done 2026-12-24 (kiosk 1.4.0), except the base URL and the signing:** the kiosk stores `outlet`, `setcode`, `secw` and `secd` (checked on the kiosk: UUID, `SET-xxxx`, 64 hex) and the web flasher takes them from the dashboard's credentials box. The kiosk only ever says *which* of them it holds, never their values, and the machine ID is now the set code without `SET-`. There is still no client that uses them, and no API base URL setting (the flasher does not ask for one).
 - Signing module (SHA-256 body hash, HMAC, nonce, timestamp) with a **host unit test using the two guide vectors** (`tests/`).
 - Clock: NTP at boot plus `X-Server-Time` sync, one retry on `TIMESTAMP_SKEW`.
 - Persistent event queue (ring buffer in flash, monotonically increasing `seq`, delete only after 200) and persistent executed-command ids.

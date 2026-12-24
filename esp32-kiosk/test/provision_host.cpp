@@ -4,12 +4,20 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <set>
 #include <string>
 #include "../src/provision.h"
+#include "../src/version.h"
+
+// The same four bits as credMask() in main.cpp: which dashboard credentials have been saved.
+static uint8_t credMask(const std::set<std::string> &held) {
+  return (held.count("outlet") ? 1 : 0) | (held.count("setcode") ? 2 : 0) | (held.count("secw") ? 4 : 0) | (held.count("secd") ? 8 : 0);
+}
 
 int main() {
   static prov::Session session;
   std::string pin = prov::DEFAULT_PIN, wifi = "off";
+  std::set<std::string> held;
   bool failSave = false;
   char line[2 * prov::LINE_BYTES];
   while (fgets(line, sizeof line, stdin)) {
@@ -26,13 +34,14 @@ int main() {
     if (!body) continue;
 
     char out[160];
-    prov::Info info = { "1.3.0", wifi.c_str() };
+    prov::Info info = { FW_VERSION, wifi.c_str(), credMask(held) };
     prov::Action a = session.handle(body, now, pin.c_str(), info, out, sizeof out);
     if (a == prov::APPLY) {
       bool saved = !failSave;
       failSave = false;
       if (saved) session.forEach([&](const char *key, const char *value) {
         printf("SET %s=%s\n", key, value);
+        held.insert(key);
         if (!strcmp(key, "pin")) pin = value;
         if (!strcmp(key, "ssid")) wifi = strcmp(value, "no-such-network") ? "ok" : "wait";
       });

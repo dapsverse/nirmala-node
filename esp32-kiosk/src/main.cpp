@@ -147,6 +147,7 @@ static bool anyJobRunning() { return jobs[0].st == JS_RUN || jobs[1].st == JS_RU
 // ============================== SETTINGS (persisted in NVS) ==============================
 struct Cfg {
   char owner[32], ownerId[32], machineId[8], ssid[33], pass[65], apiUrl[96], apiKey[64], pin[8], otaUrl[160];
+  char outletId[37], setCode[16], secretW[65], secretD[65];   // from the Nirmala dashboard: who this kiosk is, and one device secret per machine (washer, dryer)
   uint8_t bright;     // 20..100 %
   uint8_t lang;       // 0 = Indonesian, 1 = English
   uint8_t theme;      // 0 = dark, 1 = light
@@ -170,6 +171,10 @@ static const CfgStr CFG_STR[] = {
   { "apikey",  cfg.apiKey,    sizeof cfg.apiKey,    ""     },
   { "pin",     cfg.pin,       sizeof cfg.pin,       "123456" },
   { "otaurl",  cfg.otaUrl,    sizeof cfg.otaUrl,    ""     },
+  { "outlet",  cfg.outletId,  sizeof cfg.outletId,  ""     },
+  { "setcode", cfg.setCode,   sizeof cfg.setCode,   ""     },
+  { "secw",    cfg.secretW,   sizeof cfg.secretW,   ""     },      // the secrets are only ever written here, never shown or printed
+  { "secd",    cfg.secretD,   sizeof cfg.secretD,   ""     },
 };
 
 static void updateMachineName() { snprintf(machineName, sizeof machineName, "Mesin %s", cfg.machineId); }
@@ -3473,7 +3478,9 @@ static void appTick(lv_timer_t *) {
 // The page that installs the firmware sends the settings right after, so nothing has to be typed on the kiosk (provision.h).
 static_assert(sizeof(Cfg::owner) == prov::MAX_NAME + 1 && sizeof(Cfg::ownerId) == prov::MAX_NAME + 1 && sizeof(Cfg::machineId) == prov::MAX_MID + 1 &&
               sizeof(Cfg::ssid) == prov::MAX_SSID + 1 && sizeof(Cfg::pass) == prov::MAX_PASS + 1 && sizeof(Cfg::apiUrl) == prov::MAX_APIURL + 1 &&
-              sizeof(Cfg::apiKey) == prov::MAX_APIKEY + 1 && sizeof(Cfg::pin) > prov::PIN_DIGITS && sizeof(Cfg::otaUrl) == prov::MAX_OTAURL + 1,
+              sizeof(Cfg::apiKey) == prov::MAX_APIKEY + 1 && sizeof(Cfg::pin) > prov::PIN_DIGITS && sizeof(Cfg::otaUrl) == prov::MAX_OTAURL + 1 &&
+              sizeof(Cfg::outletId) == prov::MAX_OUTLET + 1 && sizeof(Cfg::setCode) == prov::MAX_SETCODE + 1 &&
+              sizeof(Cfg::secretW) == prov::SECRET_HEX + 1 && sizeof(Cfg::secretD) == prov::SECRET_HEX + 1,
               "provision.h limits must match the Cfg fields");
 static prov::Session gProv;
 
@@ -3503,8 +3510,13 @@ static bool applyProvisioned() {
   return saved;
 }
 
+// Which dashboard credentials the kiosk holds (bit 0 outlet, 1 set code, 2 washer secret, 3 dryer secret): all the page may learn about them.
+static uint8_t credMask() {
+  return (cfg.outletId[0] ? 1 : 0) | (cfg.setCode[0] ? 2 : 0) | (cfg.secretW[0] ? 4 : 0) | (cfg.secretD[0] ? 8 : 0);
+}
+
 static void onConfigFrame(const char *body) {
-  prov::Info info = { FW_VERSION, WiFi.status() == WL_CONNECTED ? "ok" : (cfg.ssid[0] ? "wait" : "off") };
+  prov::Info info = { FW_VERSION, WiFi.status() == WL_CONNECTED ? "ok" : (cfg.ssid[0] ? "wait" : "off"), credMask() };
   char out[160];
   prov::Action a = gProv.handle(body, millis(), cfg.pin, info, out, sizeof out);
   if (a == prov::APPLY) gProv.done(applyProvisioned(), out, sizeof out);

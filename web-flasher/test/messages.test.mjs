@@ -45,21 +45,24 @@ test('the errors of a bad firmware file', () => {
 
 test('every check of the kiosk settings form has an Indonesian version', () => {
   const { errors } = collect({
-    ssid: '', pass: 'short', mid: '', apiurl: 'ftp://x', otaurl: 'http://x', pin: '12', lang: '5', theme: '7', bright: '5', demo: '3',
+    ssid: '', pass: 'short', mid: '', otaurl: 'http://x', pin: '12', demo: '3', setcode: '7KQ2', outlet: '1234', secw: 'abc', secd: 'xyz',
   });
   const wrong = Object.values(errors);
-  assert.ok(wrong.length >= 9, `expected a message per bad field, got ${JSON.stringify(errors)}`);
+  assert.ok(wrong.length >= 7, `expected a message per bad field, got ${JSON.stringify(errors)}`);
   const more = [
     collect({ ssid: 'x', mid: '12345678' }).errors.mid,                 // too long
     collect({ pass: '12345678' }).errors.ssid,                          // a password without a name
-    collect({ owner: 'a\nb' }).errors.owner,                            // a line break
+    collect({ ssid: 'a\nb' }).errors.ssid,                              // a line break
+    collect({ secw: '0123456789abcdef'.repeat(4), secd: '0123456789abcdef'.repeat(4) }).errors.secd,   // the same secret twice
   ];
   for (const english of [...wrong, ...more]) {
     assert.ok(english, 'a check did not fire');
     assert.notEqual(translateMessage(english), english, `no Indonesian version of: ${english}`);
   }
   assert.equal(translateMessage(errors.pin), 'PIN harus tepat 6 digit.');
-  assert.equal(translateMessage(errors.bright), 'Dari 20 sampai 100.');
+  assert.equal(translateMessage(errors.setcode), 'Set Code berbentuk SET-AB12. Salin dari dashboard.');
+  assert.equal(translateMessage(errors.outlet), 'Outlet ID terdiri dari 36 karakter, seperti 123e4567-e89b-12d3-a456-426614174000. Salin dari dashboard.');
+  assert.equal(translateMessage(errors.secw), 'Device secret terdiri dari 64 karakter: hanya 0-9 dan a-f. Salin dari dashboard.');
   assert.equal(translateMessage('Too long: at most 7 characters.'), 'Terlalu panjang: paling banyak 7 karakter.');
 });
 

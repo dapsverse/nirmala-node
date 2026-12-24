@@ -137,6 +137,7 @@ change `LED_R_PIN`, `LED_G_PIN`, `LED_B_PIN`, `LED_ACTIVE_LOW` and `LED_LEVEL` (
   Login is user `admin` and the admin PIN as password; it locks for 60 s after 5 wrong logins. Fields: Pemilik, ID pemilik, ID mesin, Server API (URL), Kunci API (never shown again; empty keeps the stored key), URL manifest OTA.
   It is plain HTTP, so use it on a trusted network.
 - **Info perangkat** (a row in Settings) opens its own scrolling page with cards for owner and machine (owner, owner ID, machine ID, API URL and key), network (Wi-Fi, status and signal, IP, MAC, web form address), firmware (version, update status, **date and time of the last OTA update** in WIB, build time, running partition, OTA URL), the relay controller (link, last restart reason, frame counters, relay mask), the two cycles (remaining time) and the system (uptime, free RAM, demo mode, brightness). The API URL and key stay hidden until you tap "Tampilkan data sensitif" and enter the PIN (visible for 30 s).
+- **Dashboard credentials** (firmware 1.4.0): the outlet ID, set code and one device secret each for the washer and the dryer, as the Nirmala dashboard hands them out (Machine API, `X-Outlet-Id`, `X-Set-Code`, and the key each machine's requests are signed with). They can only be set from the [web flasher](../web-flasher/README.md#kiosk-settings), with keys `outlet`, `setcode`, `secw`, `secd`, and the kiosk checks their shape. The secrets are never shown, printed or sent back: over USB the kiosk only says *which* of the four it holds. They are kept in NVS and in the flash mirror, are wiped by *Reset pabrik*, and nothing in this firmware signs a request with them yet.
 - **Demo mode** (Settings): 1 second per "minute" so cycles finish quickly. Turn it off for real durations.
 - **Brightness**, **Reset pabrik** (double-tap to confirm) and **Mulai ulang** are in Settings too.
 - Idle timeouts: customer pages return to the first page after 60 s, admin pages after 3 min.
@@ -173,7 +174,7 @@ Only `v*` tags are kiosk releases: other firmware (e.g. `relay-v*`) must never b
 
 ## Build and flash
 
-**From the browser:** the [firmware flasher](https://nirmala-node.vercel.app/flasher) installs the kiosk firmware over USB from Chrome or Edge. Unplug the controller's wire from IO3 (RX0) first, and leave *Erase device* unticked to keep the saved settings. The same page has a form for the kiosk's settings (Wi-Fi, IDs, API, OTA URL, PIN, screen) and sends them over that cable after installing, so nothing has to be typed on the screen ([details](../web-flasher/README.md#kiosk-settings)).
+**From the browser:** the [firmware flasher](https://nirmala-node.vercel.app/flasher) installs the kiosk firmware over USB from Chrome or Edge. Unplug the controller's wire from IO3 (RX0) first, and leave *Erase device* unticked to keep the saved settings. The same page has a form for the kiosk's settings (the dashboard's outlet ID, set code and two device secrets, Wi-Fi, PIN, and under *More options* the OTA URL and demo mode) and sends them over that cable after installing, so nothing has to be typed on the screen ([details](../web-flasher/README.md#kiosk-settings)).
 
 **With [PlatformIO](https://platformio.org/):** run these in `esp32-kiosk/` (or use `pio run -d esp32-kiosk` from the repo root). The platform is pinned (`espressif32@6.12.0`) so every OTA build uses the same core.
 

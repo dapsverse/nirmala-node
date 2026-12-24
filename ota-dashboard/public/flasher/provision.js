@@ -9,22 +9,71 @@ export const toHex = (text) => Array.from(new TextEncoder().encode(text), (byte)
 
 const web = (protocols, message) => (value) => protocols.test(value) || message;
 
+// What the Nirmala dashboard hands out when a set is created (1 kiosk = 1 set = 1 washer + 1 dryer, see the Machine API's "Autentikasi"):
+// the outlet and the set code go into the X-Outlet-Id and X-Set-Code headers, and each machine has its own device secret, the key
+// its requests are signed with (washer and dryer differ).
+const SET_CODE = /^SET-[A-Z0-9]{2,11}$/;                                                   // like SET-7KQ2
+const OUTLET = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;           // a UUID
+const SECRET = /^[0-9a-f]{64}$/;                                                           // 32 bytes as hex
+const tidy = (text) => text.replace(/\s+/g, '');                                           // copying often brings a space or a line break along
+const asSetCode = (text) => tidy(text).toUpperCase();
+const asLower = (text) => tidy(text).toLowerCase();
+const secret = (v) => SECRET.test(v) || 'A device secret has 64 characters: only 0-9 and a-f. Copy it from the dashboard.';
+
 // key: the name the kiosk stores it under. max: the same limits as prov::RULES. keep: spaces belong to the value.
+// fix: tidies the value before it is checked and sent. The kiosk knows more settings than the page asks for (owner, API URL, screen...).
 export const FIELDS = {
   ssid: { max: 32, keep: true },
   pass: { max: 64, keep: true, check: (v) => !v || size(v) >= 8 || 'A Wi-Fi password has at least 8 characters.' },
-  mid: { max: 7 },
-  owner: { max: 31 },
-  ownerid: { max: 31 },
-  apiurl: { max: 95, check: web(/^https?:\/\/\S+$/, 'Start with http:// or https://, without spaces.') },
-  apikey: { max: 63 },
+  mid: { max: 7 },                                                                         // not typed: collect() takes it from the set code
+  setcode: { max: 15, fix: asSetCode, check: (v) => SET_CODE.test(v) || 'The Set Code looks like SET-AB12. Copy it from the dashboard.' },
+  outlet: {
+    max: 36,
+    fix: asLower,
+    check: (v) => OUTLET.test(v) || 'The Outlet ID has 36 characters, like 123e4567-e89b-12d3-a456-426614174000. Copy it from the dashboard.',
+  },
+  secw: { max: 64, fix: asLower, check: secret },                                          // the washer's device secret
+  secd: { max: 64, fix: asLower, check: secret },                                          // the dryer's
   otaurl: { max: 159, check: web(/^https:\/\/\S+$/, 'Start with https://, without spaces.') },
   pin: { max: 6, check: (v) => /^\d{6}$/.test(v) || 'The PIN is exactly 6 digits.' },
-  lang: { max: 1, check: (v) => /^[01]$/.test(v) || 'Choose a language.' },
-  theme: { max: 1, check: (v) => /^[01]$/.test(v) || 'Choose a theme.' },
-  bright: { max: 3, check: (v) => (/^\d+$/.test(v) && v >= 20 && v <= 100) || 'From 20 to 100.' },
   demo: { max: 1, check: (v) => /^[01]$/.test(v) || 'Choose on or off.' },
 };
+
+// The credentials, in the order the form shows them, and the bit each has in the kiosk's answer (credMask() in main.cpp).
+export const CREDENTIALS = [['setcode', 2], ['outlet', 1], ['secw', 4], ['secd', 8]];
+
+// The kiosk is named after its set: SET-7KQ2 -> "7KQ2" (shown as "Mesin 7KQ2", and nirmala-7kq2.local on the network).
+// It fits the kiosk's machine ID, which the fleet dashboard also uses, so two kiosks with different sets never share one.
+export const machineIdFor = (setcode) => setcode.slice(4, 11);
+
+// Text copied from the dashboard's "set created" box -> the credentials that are in it, found by what they look like.
+// The two secrets are told apart by the word before each (Cuci or Kering, washer or dryer); with no such words the first one is the washer's,
+// as in the dashboard. A secret whose machine cannot be told is left out.
+export function parseCredentials(text) {
+  const found = {};
+  const source = String(text ?? '');
+  const code = /(?<![A-Za-z0-9-])SET-[A-Z0-9]{2,11}(?![A-Za-z0-9-])/i.exec(source);
+  if (code) found.setcode = code[0].toUpperCase();
+  const outlet = /(?<![0-9a-f-])[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?![0-9a-f-])/i.exec(source);
+  if (outlet) found.outlet = outlet[0].toLowerCase();
+
+  let before = 0;
+  const secrets = [];
+  for (const match of source.matchAll(/(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])/gi)) {
+    const role = [...source.slice(before, match.index).matchAll(/\b(cuci|washer|wash|kering|pengering|dryer|dry)\b/gi)].pop();
+    secrets.push({ value: match[0].toLowerCase(), machine: role ? (/^(cuci|wash)/i.test(role[0]) ? 'secw' : 'secd') : null });
+    before = match.index + match[0].length;
+  }
+  if (secrets.length >= 2) {
+    const [first, second] = secrets;
+    const named = first.machine && second.machine && first.machine !== second.machine;
+    found[named ? first.machine : 'secw'] = first.value;
+    found[named ? second.machine : 'secd'] = second.value;
+  } else if (secrets.length === 1 && secrets[0].machine) {
+    found[secrets[0].machine] = secrets[0].value;
+  }
+  return found;
+}
 
 // Form values (strings) -> what to send. An empty field is left out, so the kiosk keeps what it has.
 // The one exception: with a Wi-Fi name the password is always sent, empty for an open network.
@@ -34,8 +83,9 @@ export function collect(values) {
   const value = {};
   for (const [key, field] of Object.entries(FIELDS)) {
     const raw = String(values[key] ?? '');
-    value[key] = field.keep ? raw : raw.trim();
+    value[key] = field.keep ? raw : (field.fix ?? ((v) => v))(raw.trim());
   }
+  if (!value.mid && SET_CODE.test(value.setcode)) value.mid = machineIdFor(value.setcode);
   for (const [key, field] of Object.entries(FIELDS)) {
     const v = value[key];
     if (!v && !(key === 'pass' && value.ssid)) continue;
@@ -47,6 +97,7 @@ export function collect(values) {
     else settings.push([key, v]);
   }
   if (value.pass && !value.ssid) errors.ssid = 'Enter the Wi-Fi name that goes with the password.';
+  if (value.secw && value.secw === value.secd) errors.secd = 'This is the same secret as the washer’s. Each machine has its own.';
   return { settings, errors };
 }
 
@@ -67,7 +118,9 @@ export class KioskSetup {
   }
 
   // settings: [[key, value]] from collect(). pin: the PIN the kiosk has now, needed only if it is not the factory one.
-  // Resolves with {fw, wifi: 'ok' | 'wait' | 'off'}; throws FlashError with a message for the user.
+  // Resolves with {fw, wifi: 'ok' | 'wait' | 'off', cred, ownPin}: cred is the kiosk's own list of the dashboard credentials it holds (bits as in
+  // CREDENTIALS), ownPin whether it has a PIN of its own, both from its answer after saving (undefined if it gave none, or on older firmware).
+  // Throws FlashError with a message for the user; needsPin is set on it when the cause is the kiosk's PIN.
   async send(port, settings, { pin = '', onStep = () => {} } = {}) {
     const link = await this.open(port);
     let lastId = Math.floor(Math.random() * 100000);
@@ -90,7 +143,10 @@ export class KioskSetup {
     const must = async (message) => {
       const reply = await ask(message);
       if (!reply) throw new FlashError(NO_ANSWER);
-      if (!reply.ok) throw new FlashError(`${REFUSED[reply.err] ?? `The kiosk answered “${reply.err}”.`}${message.k ? ` (${message.k})` : ''} Nothing was changed.`);
+      if (!reply.ok) {
+        const why = REFUSED[reply.err] ?? `The kiosk answered “${reply.err}”.`;
+        throw Object.assign(new FlashError(`${why}${message.k ? ` (${message.k})` : ''} Nothing was changed.`), { needsPin: reply.err === 'pin' });
+      }
       return reply;
     };
 
@@ -103,8 +159,8 @@ export class KioskSetup {
       }
       if (!hello) throw new FlashError(NO_ANSWER);
       if (hello.pin && !pin) {
-        throw new FlashError('This kiosk has its own admin PIN: enter it under “Current admin PIN” and press Send again. '
-          + '(Forgotten? Install again with “Erase device” ticked.)');
+        throw Object.assign(new FlashError('This kiosk has its own admin PIN: enter it under “Current admin PIN” and press Send again. '
+          + '(Forgotten? Install again with “Erase device” ticked.)'), { needsPin: true });
       }
 
       onStep('Sending the settings…');
@@ -112,16 +168,22 @@ export class KioskSetup {
       for (const [k, v] of settings) await must({ op: 'set', k, x: toHex(v) });
       await must({ op: 'commit', n: settings.length });
 
+      // Ask once more: what the kiosk says now is what the page can confirm (Wi-Fi, which credentials it holds, whether it has its own PIN).
       let wifi = hello.wifi;
+      let after = null;
       if (settings.some(([k]) => k === 'ssid')) {
         onStep('Saved. Waiting for the kiosk to join the Wi-Fi…');
         wifi = 'wait';
         for (let i = 0; i < this.wifiTries && wifi !== 'ok'; i++) {
           await sleep(this.pause);
-          wifi = (await ask({ op: 'hello' }, 1))?.wifi ?? wifi;
+          after = (await ask({ op: 'hello' }, 1)) ?? after;
+          wifi = after?.wifi ?? wifi;
         }
+      } else {
+        after = await ask({ op: 'hello' });
+        wifi = after?.wifi ?? wifi;
       }
-      return { fw: hello.fw, wifi };
+      return { fw: hello.fw, wifi, cred: after?.cred, ownPin: after ? Boolean(after.pin) : undefined };
     } finally {
       await link.close().catch(() => {});
     }

@@ -4,7 +4,9 @@
  * Same framing as the relay protocol ({json}*CRC on UART0):
  *   computer -> kiosk   {"v":1,"t":"cfg","id":7,"op":"set","k":"ssid","x":"5761..."}*CRC     x = hex of the value's UTF-8 bytes
  *   kiosk -> computer   {"v":1,"t":"cfgr","id":7,"op":"set","ok":1}*CRC
- *   ops: hello (firmware, is a PIN needed, Wi-Fi state), begin (with the current PIN), set (one setting), commit (apply them all).
+ *   ops: hello (firmware, is a PIN needed, Wi-Fi state, which credentials are stored), begin (with the current PIN), set (one setting), commit (apply them all).
+ * The four credentials from the Nirmala dashboard (outlet ID, set code, one device secret per machine) are written here and never read back:
+ * hello only says which of them the kiosk holds (bit 0 outlet, 1 set code, 2 washer secret, 3 dryer secret), so the page can confirm without showing a secret.
  * Nothing changes before commit. Once the kiosk has its own admin PIN, begin must carry it; 5 wrong PINs lock this for a minute.
  * Plain C++ without Arduino, so web-flasher/test/provision.test.mjs runs this very code on the computer.
  */
@@ -13,11 +15,12 @@
 namespace prov {
 
 // longest value of each setting (main.cpp checks these against the sizes of its Cfg fields)
-enum : uint16_t { MAX_NAME = 31, MAX_MID = 7, MAX_SSID = 32, MAX_PASS = 64, MAX_APIURL = 95, MAX_APIKEY = 63, PIN_DIGITS = 6, MAX_OTAURL = 159 };
+enum : uint16_t { MAX_NAME = 31, MAX_MID = 7, MAX_SSID = 32, MAX_PASS = 64, MAX_APIURL = 95, MAX_APIKEY = 63, PIN_DIGITS = 6, MAX_OTAURL = 159,
+                  MAX_OUTLET = 36, MAX_SETCODE = 15, SECRET_HEX = 64 };     // an outlet is a UUID; a device secret is 32 bytes as hex
 constexpr size_t LINE_BYTES = 420;            // the serial line buffer must hold the longest frame: MAX_OTAURL characters as hex
 constexpr const char *DEFAULT_PIN = "123456";
 
-enum Kind : uint8_t { TEXT, REQUIRED, HTTP_URL, HTTPS_URL, PIN, NUMBER };
+enum Kind : uint8_t { TEXT, REQUIRED, HTTP_URL, HTTPS_URL, PIN, NUMBER, UUID, SET_CODE, SECRET };
 struct Rule { const char *key; uint16_t max; Kind kind; uint8_t lo, hi; };     // the keys are the ones the kiosk stores them under
 static const Rule RULES[] = {
   { "ssid",    MAX_SSID,   TEXT,      0, 0 },
@@ -33,12 +36,16 @@ static const Rule RULES[] = {
   { "theme",   1,          NUMBER,    0, 1 },
   { "bright",  3,          NUMBER,   20, 100 },
   { "demo",    1,          NUMBER,    0, 1 },
+  { "outlet",  MAX_OUTLET,  UUID,     0, 0 },
+  { "setcode", MAX_SETCODE, SET_CODE, 0, 0 },
+  { "secw",    SECRET_HEX,  SECRET,   0, 0 },
+  { "secd",    SECRET_HEX,  SECRET,   0, 0 },
 };
-constexpr int RULE_COUNT = 13;
+constexpr int RULE_COUNT = 17;
 static_assert(sizeof RULES / sizeof *RULES == RULE_COUNT, "RULE_COUNT");
 
 enum Action : uint8_t { NONE, REPLY, APPLY };
-struct Info { const char *fw; const char *wifi; };      // wifi: "ok" connected, "wait" trying, "off" no network set
+struct Info { const char *fw; const char *wifi; uint8_t cred; };      // wifi: "ok" connected, "wait" trying, "off" no network set; cred: see the top
 
 class Session {
  public:
@@ -50,7 +57,7 @@ class Session {
     if (!rp::num(body, "id", &id) || !rp::str(body, "op", op, sizeof op)) return NONE;
     id_ = id;
     if (!strcmp(op, "hello")) {
-      snprintf(out, cap, "{\"v\":1,\"t\":\"cfgr\",\"id\":%ld,\"op\":\"hello\",\"fw\":\"%s\",\"pin\":%d,\"wifi\":\"%s\"}", id, info.fw, needsPin(pin) ? 1 : 0, info.wifi);
+      snprintf(out, cap, "{\"v\":1,\"t\":\"cfgr\",\"id\":%ld,\"op\":\"hello\",\"fw\":\"%s\",\"pin\":%d,\"wifi\":\"%s\",\"cred\":%d}", id, info.fw, needsPin(pin) ? 1 : 0, info.wifi, (int)info.cred);
       return REPLY;
     }
     if (!strcmp(op, "begin")) return reply(out, cap, op, begin(body, now, pin));
@@ -177,6 +184,28 @@ class Session {
         if (r.kind == PIN) return strlen(v) == PIN_DIGITS;
         long x = strtol(v, nullptr, 10);
         return x >= r.lo && x <= r.hi;
+      }
+      case UUID: {                                                  // 8-4-4-4-12 hex digits
+        if (strlen(v) != MAX_OUTLET) return false;
+        for (size_t i = 0; i < MAX_OUTLET; i++) {
+          bool dash = i == 8 || i == 13 || i == 18 || i == 23;
+          if (dash ? v[i] != '-' : nibble(v[i]) < 0) return false;
+        }
+        return true;
+      }
+      case SET_CODE: {                                              // like SET-7KQ2: letters, digits and hyphens
+        size_t n = strlen(v);
+        if (n < 3 || n > MAX_SETCODE) return false;
+        for (size_t i = 0; i < n; i++) {
+          char c = v[i];
+          if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-')) return false;
+        }
+        return true;
+      }
+      case SECRET: {                                                // 64 hex digits: the key the requests are signed with
+        if (strlen(v) != SECRET_HEX) return false;
+        for (size_t i = 0; i < SECRET_HEX; i++) if (nibble(v[i]) < 0) return false;
+        return true;
       }
       default: return true;
     }

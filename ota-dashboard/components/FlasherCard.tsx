@@ -41,7 +41,7 @@ export function FlasherCard() {
         </p>
       )}
       <ol className="flash-steps">
-        <li>{t(<>The <strong>kiosk</strong>: its firmware, and the Wi-Fi, machine ID, server, PIN and screen settings, sent over the same cable.</>, <><strong>Kios</strong>: firmware-nya, serta pengaturan Wi-Fi, ID mesin, server, PIN, dan layar, dikirim lewat kabel yang sama.</>)}</li>
+        <li>{t(<>The <strong>kiosk</strong>: its firmware, and the dashboard credentials, Wi-Fi and PIN, sent over the same cable.</>, <><strong>Kios</strong>: firmware-nya, serta kredensial dari dashboard, Wi-Fi, dan PIN, dikirim lewat kabel yang sama.</>)}</li>
         <li>{t(<>The <strong>relay controller</strong>: 8 MHz or 16 MHz Pro Mini, through a USB-serial adapter.</>, <><strong>Pengendali relay</strong>: Pro Mini 8 MHz atau 16 MHz, lewat adaptor USB-serial.</>)}</li>
         <li>{t(<>The <strong>relay tester</strong>: switch each relay on its own to check the wiring.</>, <><strong>Penguji relay</strong>: nyalakan tiap relay satu per satu untuk memeriksa kabelnya.</>)}</li>
       </ol>

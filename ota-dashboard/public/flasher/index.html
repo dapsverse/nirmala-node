@@ -118,6 +118,23 @@
             <span lang="en">Put them on the kiosk now, so nobody has to type them on its screen. Empty fields keep what the kiosk has. They go over the USB cable only: this page does not upload or store them.</span>
           </p>
 
+          <fieldset class="creds">
+            <legend><span lang="id">Dari dashboard Nirmala</span><span lang="en">From the Nirmala dashboard</span></legend>
+            <p class="hint wide">
+              <span lang="id">Salin dari kotak kredensial yang tampil setelah Anda membuat set di dashboard. <b>Tip:</b> salin seluruh kotaknya dan tempel di salah satu kolom di bawah, maka keempatnya terisi sendiri.</span>
+              <span lang="en">Copy these from the credentials box the dashboard shows after you create a set. <b>Tip:</b> copy the whole box and paste it into any field below, and all four fill themselves.</span>
+            </p>
+            <label class="wide"><span>Set Code</span><input name="setcode" placeholder="SET-AB12" autocapitalize="characters" autocorrect="off" spellcheck="false"></label>
+            <label class="wide"><span>Outlet ID</span><input name="outlet" placeholder="123e4567-e89b-12d3-a456-426614174000" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
+            <label class="wide"><span lang="id">Device secret · Cuci</span><span lang="en">Device secret · Washer (Cuci)</span><input name="secw" type="password" autocomplete="new-password" autocapitalize="off" autocorrect="off" spellcheck="false" data-secret></label>
+            <label class="wide"><span lang="id">Device secret · Kering</span><span lang="en">Device secret · Dryer (Kering)</span><input name="secd" type="password" autocomplete="new-password" autocapitalize="off" autocorrect="off" spellcheck="false" data-secret></label>
+            <p class="hint wide" id="paste-note" aria-live="polite" hidden></p>
+            <p class="hint wide">
+              <span lang="id">Dashboard hanya menampilkan secret sekali. Nama kios (di layar dan di jaringan, <span class="mono">nirmala-ab12.local</span>) mengikuti Set Code.</span>
+              <span lang="en">The dashboard shows the secrets once. The kiosk's name (on its screen and on the network, <span class="mono">nirmala-ab12.local</span>) follows the Set Code.</span>
+            </p>
+          </fieldset>
+
           <fieldset>
             <legend>Wi-Fi</legend>
             <label><span lang="id">Nama jaringan (SSID)</span><span lang="en">Network name (SSID)</span><input name="ssid" maxlength="32" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
@@ -125,49 +142,29 @@
           </fieldset>
 
           <fieldset>
-            <legend><span lang="id">Mesin ini</span><span lang="en">This machine</span></legend>
-            <label><span lang="id">ID mesin</span><span lang="en">Machine ID</span><input name="mid" maxlength="7" placeholder="03" spellcheck="false"></label>
-            <label><span lang="id">Pemilik</span><span lang="en">Owner</span><input name="owner" maxlength="31" placeholder="Nama laundry" data-ph-id="Nama laundry" data-ph-en="Laundry name"></label>
-            <label><span lang="id">ID pemilik</span><span lang="en">Owner ID</span><input name="ownerid" maxlength="31" spellcheck="false"></label>
-          </fieldset>
-
-          <fieldset>
-            <legend>Server</legend>
-            <label class="wide">API URL<input name="apiurl" type="url" maxlength="95" placeholder="https://api.example.com" spellcheck="false"></label>
-            <label class="wide"><span lang="id">Kunci API</span><span lang="en">API key</span><input name="apikey" type="password" maxlength="63" autocomplete="new-password" data-secret></label>
-            <p class="hint wide">
-              <span lang="id">Kios menyimpan keduanya; versi firmware ini belum memakainya untuk memanggil server.</span>
-              <span lang="en">The kiosk saves these two; this firmware version does not call a server with them yet.</span>
-            </p>
-            <label class="wide"><span lang="id">URL manifest pembaruan (OTA)</span><span lang="en">Update (OTA) manifest URL</span><input name="otaurl" type="url" maxlength="159" placeholder="https://your-server.example.com/ota/manifest.json" spellcheck="false"></label>
-          </fieldset>
-
-          <fieldset>
-            <legend><span lang="id">PIN admin</span><span lang="en">Admin PIN</span></legend>
+            <legend><span lang="id">PIN admin kios</span><span lang="en">Kiosk admin PIN</span></legend>
             <label><span lang="id">PIN baru, 6 digit</span><span lang="en">New PIN, 6 digits</span><input name="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password" data-secret></label>
-            <label><span lang="id">PIN admin saat ini</span><span lang="en">Current admin PIN</span><input name="oldpin" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password" data-secret></label>
+            <label id="oldpin-row" hidden><span lang="id">PIN admin saat ini</span><span lang="en">Current admin PIN</span><input name="oldpin" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password" data-secret></label>
             <p class="hint wide">
-              <span lang="id">Kios baru memakai 123456: ganti PIN itu. PIN saat ini hanya perlu diisi jika kios sudah punya PIN sendiri.</span>
-              <span lang="en">A new kiosk uses 123456: change it. The current PIN is needed only if the kiosk already has its own.</span>
+              <span lang="id">Kios baru memakai 123456: ganti PIN itu. PIN ini membuka Pengaturan di layar kios dan formulir webnya.</span>
+              <span lang="en">A new kiosk uses 123456: change it. This PIN opens Settings on the kiosk's screen and its web form.</span>
             </p>
           </fieldset>
 
-          <fieldset>
-            <legend><span lang="id">Layar</span><span lang="en">Screen</span></legend>
-            <label><span lang="id">Bahasa</span><span lang="en">Language</span>
-              <select name="lang"><option value="" data-id="Pertahankan" data-en="Keep">Pertahankan</option><option value="0">Bahasa Indonesia</option><option value="1">English</option></select></label>
-            <label><span lang="id">Tema</span><span lang="en">Theme</span>
-              <select name="theme"><option value="" data-id="Pertahankan" data-en="Keep">Pertahankan</option><option value="0" data-id="Gelap" data-en="Dark">Gelap</option><option value="1" data-id="Terang" data-en="Light">Terang</option></select></label>
-            <label><span lang="id">Kecerahan, 20–100 %</span><span lang="en">Brightness, 20–100 %</span><input name="bright" type="number" min="20" max="100" placeholder="Pertahankan" data-ph-id="Pertahankan" data-ph-en="Keep"></label>
-            <label><span lang="id">Mode demo</span><span lang="en">Demo mode</span>
-              <select name="demo"><option value="" data-id="Pertahankan" data-en="Keep">Pertahankan</option><option value="0" data-id="Mati: waktu siklus sebenarnya" data-en="Off: real cycle times">Mati: waktu siklus sebenarnya</option><option value="1" data-id="Nyala: 1 menit berjalan 1 detik" data-en="On: 1 minute runs in 1 second">Nyala: 1 menit berjalan 1 detik</option></select></label>
-            <p class="hint wide">
-              <span lang="id">Kios baru dimulai dalam mode demo. Matikan untuk mesin sungguhan.</span>
-              <span lang="en">A new kiosk starts in demo mode. Turn it off for a real machine.</span>
-            </p>
-          </fieldset>
+          <details class="more" id="more">
+            <summary><span lang="id">Opsi lain</span><span lang="en">More options</span></summary>
+            <div class="fields">
+              <label class="wide"><span lang="id">URL manifest pembaruan (OTA)</span><span lang="en">Update (OTA) manifest URL</span><input name="otaurl" type="url" maxlength="159" placeholder="https://your-server.example.com/ota/manifest.json" spellcheck="false"></label>
+              <label><span lang="id">Mode demo</span><span lang="en">Demo mode</span>
+                <select name="demo"><option value="" data-id="Pertahankan" data-en="Keep">Pertahankan</option><option value="0" data-id="Mati: waktu siklus sebenarnya" data-en="Off: real cycle times">Mati: waktu siklus sebenarnya</option><option value="1" data-id="Nyala: 1 menit berjalan 1 detik" data-en="On: 1 minute runs in 1 second">Nyala: 1 menit berjalan 1 detik</option></select></label>
+              <p class="hint wide">
+                <span lang="id">Kios baru dimulai dalam mode demo. Matikan untuk mesin sungguhan.</span>
+                <span lang="en">A new kiosk starts in demo mode. Turn it off for a real machine.</span>
+              </p>
+            </div>
+          </details>
 
-          <label class="reveal"><input type="checkbox" id="reveal"> <span lang="id">Tampilkan kata sandi, kunci, dan PIN</span><span lang="en">Show passwords, key and PIN</span></label>
+          <label class="reveal"><input type="checkbox" id="reveal"> <span lang="id">Tampilkan kata sandi, secret, dan PIN</span><span lang="en">Show passwords, secrets and PIN</span></label>
         </form>
 
         <esp-web-install-button manifest="/flasher/esp32/manifest.json">
