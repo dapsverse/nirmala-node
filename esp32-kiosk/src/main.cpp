@@ -3343,7 +3343,7 @@ static void guardTick(uint32_t now) {
     else if (now - lowSince > 20000UL) { Serial.println("MEM: no memory for 20 s, restarting"); delay(50); ESP.restart(); }
   } else lowSince = 0;
 #if !KIOSK_DEMO
-  if (mapiStalledMs() > 180000UL) { Serial.println("API: the backend task does not answer, restarting"); delay(50); ESP.restart(); }
+  if (mapiStalledMs() > 60000UL) { Serial.printf("API: a network call (%u: 1 connect, 2 send, 3 receive) has not returned for a minute, restarting\n", (unsigned)mapiStalledOp()); delay(50); ESP.restart(); }
 #endif
 }
 

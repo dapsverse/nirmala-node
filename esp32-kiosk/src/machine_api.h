@@ -84,7 +84,8 @@ bool mapiTakePrograms(int role, MapiProgram *out, int *n);   // true once after 
 uint32_t mapiPayTimeoutS();                // payment_timeout_s of the config (300 until known)
 void mapiOutletName(char *out, size_t n);  // screen.outlet_name of the config ("" until known)
 void mapiKioskLabel(char *out, size_t n);  // the kiosk's name: machine.label of the config up to its first " - " ("Kiosk1 - Mesin Cuci" gives "Kiosk1"), "" until known
-uint32_t mapiStalledMs();                  // device only: how long the worker task has been inside one step (0 = it is coming back regularly)
+uint32_t mapiStalledMs();                  // device only: how long the worker task has been inside ONE network call (0 = it is between calls)
+uint8_t mapiStalledOp();                   // device only: which call it is (1 connect, 2 send, 3 receive)
 void mapiSetState(int role, const char *state);   // "idle", "running", "awaiting_payment", "error": goes into the heartbeat
 
 // ---- payments (one at a time)

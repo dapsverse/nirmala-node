@@ -44,12 +44,22 @@ bool hmacSha256(const uint8_t *key, size_t kn, const uint8_t *msg, size_t mn, ui
 // ---------------------------------------------------------------- the connection
 namespace {
 
+// What the worker is waiting on right now (for the stall guard in main.cpp): one network call. A step is made of many calls and may take
+// minutes when the network is down (every call runs into its own timeout), which is slow, not hung; only ONE call that never returns is a hang.
+volatile uint32_t gOpStart = 0;                     // when the current network call began (0 = none)
+volatile uint8_t gOpKind = 0;                       // 1 connect, 2 send, 3 receive
+struct OpMark {
+  OpMark(uint8_t kind) { gOpKind = kind; gOpStart = millis() | 1; }
+  ~OpMark() { gOpStart = 0; }
+};
+
 class EspConn : public mh::Transport {
   WiFiClientSecure sc;
   WiFiClient pc;
   WiFiClient *cur = NULL;
  public:
   bool open(const char *host, uint16_t port, bool tls, uint32_t timeoutMs) override {
+    OpMark mark(1);
     close();
     if (tls) {
       sc.setCACertBundle(rootca_crt_bundle_start);
@@ -76,11 +86,13 @@ class EspConn : public mh::Transport {
   }
   bool isOpen() override { return cur && cur->connected(); }
   int send(const uint8_t *b, size_t n) override {
+    OpMark mark(2);
     if (!cur) return -1;
     size_t w = cur->write(b, n);
     return w == n ? (int)n : -1;
   }
   int recv(uint8_t *b, size_t max, uint32_t waitMs) override {
+    OpMark mark(3);
     if (!cur) return -1;
     uint32_t t0 = millis();
     for (;;) {
@@ -104,13 +116,12 @@ class EspConn : public mh::Transport {
 EspConn gConn;
 SemaphoreHandle_t gMutex = NULL;
 
-volatile uint32_t gStepStart = 0;                   // when the current step began (0 = between steps)
-
 void workerTask(void *) {
   for (;;) {
-    gStepStart = millis() | 1;
-    mapiStep(millis());
-    gStepStart = 0;
+    uint32_t t0 = millis();
+    mapiStep(t0);
+    uint32_t d = millis() - t0;
+    if (d > 30000UL) Serial.printf("API: one step took %u s (the network is slow or down)\n", (unsigned)(d / 1000));
     vTaskDelay(pdMS_TO_TICKS(25));
   }
 }
@@ -160,9 +171,10 @@ void unlock() { if (gMutex) xSemaphoreGiveRecursive(gMutex); }
 }  // namespace mp
 
 uint32_t mapiStalledMs() {
-  uint32_t b = gStepStart;
+  uint32_t b = gOpStart;
   return b ? millis() - b : 0;
 }
+uint8_t mapiStalledOp() { return gOpKind; }
 
 void mapiBegin() {
   static bool started = false;
