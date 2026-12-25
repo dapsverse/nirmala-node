@@ -89,6 +89,11 @@ void mapiOutletName(char *out, size_t n);  // screen.outlet_name of the config (
 void mapiKioskLabel(char *out, size_t n);  // the kiosk's name: machine.label of the config up to its first " - " ("Kiosk1 - Mesin Cuci" gives "Kiosk1"), "" until known
 uint32_t mapiStalledMs();                  // device only: how long the worker task has been inside ONE network call (0 = it is between calls)
 uint8_t mapiStalledOp();                   // device only: which call it is (1 connect, 2 send, 3 receive)
+uint32_t mapiGoodCount();                  // requests the server has answered since boot (grows = the network task is alive and useful)
+bool mapiPayOpen();                        // a payment is being created or waits to be paid
+void mapiWorkerRestarted();                // device only: the network task was replaced after a hung call (fails a payment that was being created)
+bool mapiRestartWorker();                  // device only: replace a hung network task; false when it could not be done safely
+uint8_t mapiRestartsInARow();              // device only: replacements since the last request the server answered                   // device only: which call it is (1 connect, 2 send, 3 receive)
 void mapiSetState(int role, const char *state);   // "idle", "running", "awaiting_payment", "error": goes into the heartbeat
 
 // ---- payments (one at a time)

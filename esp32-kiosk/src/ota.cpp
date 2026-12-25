@@ -1,6 +1,7 @@
 #include "ota.h"
 #include "version.h"
 #include "i18n.h"
+#include "sys_reason.h"
 #include <WiFi.h>
 #include <HTTPClient.h>
 #include <WiFiClientSecure.h>
@@ -134,7 +135,7 @@ static void checkTask(void *) {
 
   Preferences p;
   p.begin("ota", true);
-  String bad = p.getString("badver", "");
+  String bad = p.isKey("badver") ? p.getString("badver", "") : String();
   p.end();
 
   if (cmpVer(ver, FW_VERSION) <= 0) { strlcpy(ota.msg, "terbaru", sizeof ota.msg); failCount = 0; ota.state = OTA_IDLE; vTaskDelete(NULL); return; }
@@ -245,7 +246,7 @@ static void installTask(void *) {
     }
   }
   vTaskDelay(pdMS_TO_TICKS(800));
-  ESP.restart();
+  sysRestart("update installed");
 }
 
 // ---------------------------------------------------------------- public API
@@ -267,7 +268,7 @@ void otaBoot() {
       const esp_partition_t *run = esp_ota_get_running_partition();
       const esp_partition_t *other = esp_ota_get_next_update_partition(run);
       Serial.println("OTA: rolling back to the previous image");
-      if (other && esp_ota_set_boot_partition(other) == ESP_OK) { p.end(); delay(100); ESP.restart(); }
+      if (other && esp_ota_set_boot_partition(other) == ESP_OK) { p.end(); delay(100); sysRestart("update rolled back"); }
       Serial.println("OTA: rollback failed (other slot not bootable)");
     }
   }
@@ -342,8 +343,9 @@ void otaAck() {
 bool otaLastUpdate(uint32_t *epoch, char *ver, size_t n) {
   Preferences p;
   if (!p.begin("ota", true)) return false;
+  if (!p.isKey("lastupd")) { p.end(); return false; }              // checking first: a missing key is logged by NVS on every read (the Info page asks once a second)
   uint32_t e = p.getUInt("lastupd", 0);
-  String v = p.getString("lastver", "");
+  String v = p.isKey("lastver") ? p.getString("lastver", "") : String();
   p.end();
   if (e < 1700000000UL) return false;
   *epoch = e;

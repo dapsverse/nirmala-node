@@ -33,5 +33,11 @@ trap 'rm -f "$bin" "$mbin" "$pbin" "$ibin"' EXIT
 c++ -std=c++14 -Wall -Wextra -I esp32-kiosk/src tests/infomem_test.cpp -o "$ibin"
 "$ibin" | tail -2
 
+# 7. The network task's decisions: heap, stall, restart escalation, retry, 409 (esp32-kiosk/src/mapi_policy.h)
+qbin="$(mktemp -t policy_test.XXXXXX)"
+trap 'rm -f "$bin" "$mbin" "$pbin" "$ibin" "$qbin"' EXIT
+c++ -std=c++14 -Wall -Wextra -I esp32-kiosk/src tests/policy_test.cpp -o "$qbin"
+"$qbin" | tail -2
+
 # 3. The production firmware must stay free of demo code. (The dashboard's own demo mode, in ota-dashboard/, is a different thing and stays.)
 python3 tests/production_guard.py

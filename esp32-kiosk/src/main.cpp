@@ -31,6 +31,8 @@
 #include "variant.h"
 #include "version.h"
 #include "ota.h"
+#include "mapi_policy.h"
+#include "sys_reason.h"
 #if !KIOSK_DEMO
 #include "machine_api.h"
 #endif
@@ -1664,7 +1666,8 @@ static lv_obj_t *payArc, *payTime;
 static uint32_t payAmount = 0;                   // what the backend asked to be paid (the success page shows it again)
 static bool payStarted = false;                  // the client has taken the order
 static uint32_t payRev = 0, payBeginMs = 0, payFailAt = 0, payTotalS = 0;
-static lv_obj_t *payQrObj, *payMsg, *payAmtLbl;
+static lv_obj_t *payQrObj, *payMsg, *payAmtLbl, *paySpin, *payRetry;
+static void evtPayRetry(lv_event_t *);
 #endif
 #if KIOSK_DEMO
 
@@ -1708,7 +1711,16 @@ static lv_obj_t *buildPay() {
   lv_label_set_long_mode(payMsg, LV_LABEL_LONG_WRAP);
   lv_obj_set_width(payMsg, 176);
   lv_obj_set_style_text_align(payMsg, LV_TEXT_ALIGN_CENTER, 0);
-  lv_obj_center(payMsg);
+  lv_obj_align(payMsg, LV_ALIGN_CENTER, 0, 36);
+  paySpin = lv_spinner_create(card, 1000, 70);                          // the page never looks frozen while the code is made
+  lv_obj_set_size(paySpin, 60, 60);
+  lv_obj_align(paySpin, LV_ALIGN_CENTER, 0, -30);
+  lv_obj_set_style_arc_width(paySpin, 6, LV_PART_MAIN);
+  lv_obj_set_style_arc_width(paySpin, 6, LV_PART_INDICATOR);
+  lv_obj_set_style_arc_color(paySpin, lv_color_hex(0xDDE6EA), LV_PART_MAIN);
+  lv_obj_set_style_arc_color(paySpin, C_BLUE, LV_PART_INDICATOR);
+  payRetry = mkPill(card, "Coba lagi", 34, 148, 140, 42, C_NAVY, C_WHITE, &f_fredoka_20, evtPayRetry, NULL);
+  lv_obj_add_flag(payRetry, LV_OBJ_FLAG_HIDDEN);
 #endif
   lv_obj_t *scan = mkBox(card, 8, 12, 192, 5, C_TEAL, 2);
   animStart(scan, posYCb, 10, 190, 1500, 0, true, 1500);
@@ -1777,21 +1789,41 @@ static const char *payErrText(uint8_t e) {
     default:               return "Pembayaran gagal";
   }
 }
-static void payShowMsg(const char *txt, bool bad) {
+// A message in the QR card: with the spinner while something is going on, in red (and with the "try again" button when retry) when it failed.
+static void payShowMsg(const char *txt, bool bad, bool retry = false) {
   lv_label_set_text(payMsg, txt);
   lv_obj_set_style_text_color(payMsg, bad ? lv_color_hex(0xB3261E) : C_NAVY, 0);
-  lv_obj_center(payMsg);
+  lv_obj_align(payMsg, LV_ALIGN_CENTER, 0, bad ? (retry ? -30 : 0) : 36);
   lv_obj_clear_flag(payMsg, LV_OBJ_FLAG_HIDDEN);
   lv_obj_add_flag(payQrObj, LV_OBJ_FLAG_HIDDEN);
+  if (bad) lv_obj_add_flag(paySpin, LV_OBJ_FLAG_HIDDEN); else lv_obj_clear_flag(paySpin, LV_OBJ_FLAG_HIDDEN);
+  if (retry) lv_obj_clear_flag(payRetry, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(payRetry, LV_OBJ_FLAG_HIDDEN);
 }
+// Which failures are worth another try from the same page (a network or server hiccup, a machine reserved for a few minutes); the others (machine running, expired, cancelled,
+// refused credentials, program switched off) end the page as before.
+static bool payRetryable(uint8_t e) { return e == ME_OFFLINE || e == ME_FAILED || e == ME_GATEWAY || e == ME_RESERVED; }
+static void payShowQr() { lv_obj_add_flag(paySpin, LV_OBJ_FLAG_HIDDEN); lv_obj_add_flag(payRetry, LV_OBJ_FLAG_HIDDEN); }
+static void evtPayRetry(lv_event_t *) {
+  if (curScr != SC_PAY) return;
+  Serial.println("PAY: customer pressed try again");
+  mapiPayCancel();                                                     // a stuck order of the first try (the worker ends it) ...
+  mapiPayForget();
+  payStarted = false;                                                  // ... and payTick() takes a new one as soon as the client is free
+  payFailAt = 0;
+  payBeginMs = millis();
+  payRev = 0xFFFFFFFFu;
+  payShowMsg("Membuat kode QR...", false);
+}
+#define PAY_CREATE_MAX_MS  45000UL      // making the order should take seconds; after this the page offers "try again"
+#define PAY_RETRY_PAGE_MS   45000UL      // a failed page with its button stays this long, then the kiosk goes back to the menu by itself
 static bool payWaiting(int k) { return curScr == SC_PAY && svc == k && payStarted && !payFailAt; }
 static void payTick(uint32_t now) {
   if (!payStarted) {                                                  // the order before may still be cancelling: start as soon as the client is free
     if (mapiPayStart(svc, pick, payOpt.id, payOpt.amount)) { payStarted = true; payBeginMs = now; payRev = 0xFFFFFFFFu; }
-    else if (now - payBeginMs > 12000UL && !payFailAt) { payFailAt = now; payShowMsg("Pembayaran gagal", true); ledFlash(LC_RED, 2); }
+    else if (now - payBeginMs > 12000UL && !payFailAt) { payFailAt = now; payShowMsg("Gagal, coba lagi", true, true); ledFlash(LC_RED, 2); }
   }
   if (!payStarted) {
-    if (payFailAt && now - payFailAt > 3500UL) showScreen(SC_CYCLE);
+    if (payFailAt && now - payFailAt > PAY_RETRY_PAGE_MS) showScreen(SC_CYCLE);
     return;
   }
   MapiPay p;
@@ -1805,18 +1837,28 @@ static void payTick(uint32_t now) {
       lv_label_set_text(payAmtLbl, rpText(rp, sizeof rp, payAmount));
     }
     if (p.state == MPAY_PENDING && p.qr[0]) {
+      uint32_t tq = millis();
       lv_qrcode_update(payQrObj, p.qr, strlen(p.qr));
       lv_obj_clear_flag(payQrObj, LV_OBJ_FLAG_HIDDEN);
       lv_obj_add_flag(payMsg, LV_OBJ_FLAG_HIDDEN);
+      payShowQr();
+      Serial.printf("PAY: QR drawn in %lu ms (heap free %u, blk %u)\n", (unsigned long)(millis() - tq), (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap());
     } else if (p.state == MPAY_FAILED) {
       payFailAt = now;
-      payShowMsg(payErrText(p.err), true);
+      payShowMsg(payRetryable(p.err) ? "Gagal, coba lagi" : payErrText(p.err), true, payRetryable(p.err));
+      Serial.printf("PAY: failed, error %d after %lu ms\n", (int)p.err, (unsigned long)(now - payBeginMs));
       ledFlash(LC_RED, 2);
     } else if (p.state != MPAY_PENDING) {
       payShowMsg("Membuat kode QR...", false);
     }
   }
-  if (p.state == MPAY_FAILED && payFailAt && now - payFailAt > 3500UL) {
+  if (p.state == MPAY_CREATING && now - payBeginMs > PAY_CREATE_MAX_MS && !payFailAt) {      // the worker ends a call after about 20 s; this is the page's own last word
+    mapiPayCancel();
+    payFailAt = now;
+    payShowMsg("Gagal, coba lagi", true, true);
+    ledFlash(LC_RED, 2);
+  }
+  if (payFailAt && now - payFailAt > (payRetryable(p.err) || p.state == MPAY_CREATING ? PAY_RETRY_PAGE_MS : 3500UL) && (p.state == MPAY_FAILED || p.state == MPAY_CREATING)) {
     bool expired = p.err == ME_EXPIRED;
     mapiPayForget();
     showScreen(expired ? SC_IDLE : SC_CYCLE);
@@ -2753,10 +2795,10 @@ static void evtReset(lv_event_t *) {
     prefs.end();
     if (spiffsOk) SPIFFS.remove("/cfg.bak");
     delay(100);
-    ESP.restart();
+    sysRestart("factory reset (settings page)");
   }
 }
-static void evtRestart(lv_event_t *) { ESP.restart(); }
+static void evtRestart(lv_event_t *) { sysRestart("restart button (settings page)"); }
 
 static lv_obj_t *mkRow(lv_obj_t *p, int y, int h, const char *icon, const char *title, lv_color_t iconCol,
                        lv_event_cb_t cb, lv_obj_t **valueOut) {
@@ -3489,12 +3531,30 @@ static void guardTick(uint32_t now) {
     Serial.printf("MEM heap free=%u min=%u blk=%u | lvgl %u%% used, peak %u of %u B | scr=%d\n", (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMinFreeHeap(),
                   (unsigned)ESP.getMaxAllocHeap(), (unsigned)mon.used_pct, (unsigned)mon.max_used, (unsigned)(mon.total_size), (int)curScr);
   }
+  // No memory left: a restart is the last resort, and never early in the middle of a cycle or a payment (those get ten times longer to recover).
   if (ESP.getFreeHeap() < 12000) {
     if (!lowSince) lowSince = now;
-    else if (now - lowSince > 20000UL) { Serial.println("MEM: no memory for 20 s, restarting"); delay(50); ESP.restart(); }
+    else {
+      bool busy = anyJobRunning()
+#if !KIOSK_DEMO
+                  || mapiPayOpen()
+#endif
+                  ;
+      if (now - lowSince > (busy ? 200000UL : 20000UL)) { Serial.printf("MEM: no memory for %u s, restarting\n", (unsigned)((now - lowSince) / 1000)); sysRestart("no free memory"); }
+    }
   } else lowSince = 0;
 #if !KIOSK_DEMO
-  if (mapiStalledMs() > 60000UL) { Serial.printf("API: a network call (%u: 1 connect, 2 send, 3 receive) has not returned for a minute, restarting\n", (unsigned)mapiStalledOp()); delay(50); ESP.restart(); }
+  // One network call that does not return (mbedtls / lwip hang): replace the network task only. The screens, the cycles and the payment page go on;
+  // a payment that was being created shows "try again". Restarting the whole kiosk is possible only after several useless replacements in a row,
+  // and never while a cycle runs or a payment is open (mapiRebootAllowed).
+  if (mapiStallDecide(mapiStalledMs()) == MSA_RESTART_WORKER) {
+    Serial.printf("API: a network call (%u: 1 connect, 2 send, 3 receive) has not returned for %u s: replacing the network task only (heap free %u, blk %u)\n",
+                  (unsigned)mapiStalledOp(), (unsigned)(mapiStalledMs() / 1000), (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap());
+    mapiRestartWorker();
+  }
+  static uint32_t rebootAsk = 0;
+  MapiRebootInput ri = { mapiRestartsInARow(), anyJobRunning(), mapiPayOpen(), now, rebootAsk };
+  if (mapiRebootAllowed(ri)) { rebootAsk = now ? now : 1; sysRestart("network task keeps hanging"); }
 #endif
 }
 
@@ -3768,8 +3828,10 @@ static void debugKey(char c);
 #endif
 
 void setup() {
+  sysNvsInit();                    // the namespaces exist before anything reads them
   Serial.setRxBufferSize(1024);    // a settings frame from the web flasher is longer than the default 256 bytes while the screen is busy drawing
   Serial.begin(RELAY_LINK_BAUD);   // also the USB console: the serial monitor must use the same speed
+  sysBootReport();
   otaBoot();
   Serial.printf("FW %s running from %s\n", FW_VERSION, esp_ota_get_running_partition()->label);
   spiffsOk = SPIFFS.begin(true);
@@ -3817,7 +3879,7 @@ void setup() {
   lv_init();
   buf1 = (lv_color_t *)heap_caps_malloc(SCREEN_W * DRAW_LINES * sizeof(lv_color_t), MALLOC_CAP_DMA);
   buf2 = (lv_color_t *)heap_caps_malloc(SCREEN_W * DRAW_LINES * sizeof(lv_color_t), MALLOC_CAP_DMA);
-  if (!buf1 || !buf2) { Serial.println("FATAL: draw buffers"); delay(1000); ESP.restart(); }
+  if (!buf1 || !buf2) { Serial.println("FATAL: draw buffers"); delay(1000); sysRestart("no memory for the draw buffers"); }
   lv_disp_draw_buf_init(&drawBuf, buf1, buf2, SCREEN_W * DRAW_LINES);
   lv_disp_drv_init(&dispDrv);
   dispDrv.hor_res = SCREEN_W;

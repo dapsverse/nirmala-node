@@ -13,13 +13,13 @@
 #include "mapi_platform.h"
 #include "mapi_sign.h"
 #include "machine_api.h"
+#include "mapi_policy.h"
+#include <esp_heap_caps.h>
 
 #ifndef MAPI_ALLOW_HTTP
 #define MAPI_ALLOW_HTTP 0
 #endif
 #define MAPI_TASK_STACK     12288
-#define MAPI_MIN_FREE_HEAP  60000       // a TLS session needs about 45 KB, in two blocks of 17 KB and many small ones
-#define MAPI_MIN_BLOCK      20000
 
 // Mozilla CA bundle embedded via board_build.embed_files (data/cert/x509_crt_bundle.bin), the same one the update check uses
 extern const uint8_t rootca_crt_bundle_start[] asm("_binary_data_cert_x509_crt_bundle_bin_start");
@@ -49,9 +49,12 @@ namespace {
 volatile uint32_t gOpStart = 0;                     // when the current network call began (0 = none)
 volatile uint8_t gOpKind = 0;                       // 1 connect, 2 send, 3 receive
 struct OpMark {
-  OpMark(uint8_t kind) { gOpKind = kind; gOpStart = millis() | 1; }
+  OpMark(uint8_t kind) { gOpKind = kind; uint32_t m = millis(); gOpStart = m ? m : 1; }
   ~OpMark() { gOpStart = 0; }
 };
+TaskHandle_t gTask = NULL;
+volatile uint8_t gRestartsInARow = 0;
+uint32_t gGoodSeen = 0;
 
 class EspConn : public mh::Transport {
   WiFiClientSecure sc;
@@ -110,6 +113,7 @@ class EspConn : public mh::Transport {
     if (cur) cur->stop();
     cur = NULL;
   }
+  void abandon() { sc.stop(); pc.stop(); cur = NULL; }          // after the task that used it was deleted
   uint32_t now() override { return millis(); }
 };
 
@@ -122,6 +126,8 @@ void workerTask(void *) {
     mapiStep(t0);
     uint32_t d = millis() - t0;
     if (d > 30000UL) Serial.printf("API: one step took %u s (the network is slow or down)\n", (unsigned)(d / 1000));
+    uint32_t good = mapiGoodCount();
+    if (good != gGoodSeen) { gGoodSeen = good; gRestartsInARow = 0; }
     vTaskDelay(pdMS_TO_TICKS(25));
   }
 }
@@ -137,7 +143,22 @@ uint32_t epoch() {
 }
 uint32_t random32() { return esp_random(); }
 bool linkUp() { return WiFi.status() == WL_CONNECTED; }
-bool memoryOk() { return ESP.getFreeHeap() >= MAPI_MIN_FREE_HEAP && ESP.getMaxAllocHeap() >= MAPI_MIN_BLOCK; }
+bool memoryOk() { return mapiHeapOk(ESP.getFreeHeap(), ESP.getMaxAllocHeap()); }
+void heap(uint32_t *f, uint32_t *b) { *f = ESP.getFreeHeap(); *b = ESP.getMaxAllocHeap(); }
+bool loadStr(const char *key, char *out, size_t n) {
+  out[0] = 0;
+  Preferences p;
+  if (!p.begin("mapi", true)) return false;
+  if (p.isKey(key)) p.getString(key, out, n);
+  p.end();
+  return out[0] != 0;
+}
+void saveStr(const char *key, const char *v) {
+  Preferences p;
+  if (!p.begin("mapi", false)) return;
+  if (v && *v) p.putString(key, v); else if (p.isKey(key)) p.remove(key);
+  p.end();
+}
 mh::Transport &transport() { return gConn; }
 void log(const char *fmt, ...) {
   char b[160];
@@ -170,9 +191,24 @@ void lock() {
 void unlock() { if (gMutex) xSemaphoreGiveRecursive(gMutex); }
 }  // namespace mp
 
-uint32_t mapiStalledMs() {
-  uint32_t b = gOpStart;
-  return b ? millis() - b : 0;
+uint32_t mapiStalledMs() { return mapiStallMs(millis(), gOpStart); }      // signed: the other core's stamp may be 1 ms ahead of this core's clock
+uint8_t mapiRestartsInARow() { return gRestartsInARow; }
+
+// Replace the network task when ONE call has hung inside the library: delete it, close the socket it was using, start a new one. The screens, the
+// cycle engine and the rest of the kiosk go on. Not done when the task holds the shared lock (then it is not a network hang, and deleting it
+// would leave the lock taken for ever).
+bool mapiRestartWorker() {
+  if (!gTask) return false;
+  if (gMutex && xSemaphoreGetMutexHolder(gMutex) == gTask) { Serial.println("API: network task holds the shared lock, not replacing it"); return false; }
+  vTaskDelete(gTask);
+  gTask = NULL;
+  gOpStart = 0; gOpKind = 0;
+  gConn.abandon();
+  if (gRestartsInARow < 255) gRestartsInARow++;
+  mapiWorkerRestarted();
+  xTaskCreatePinnedToCore(workerTask, "mapi", MAPI_TASK_STACK, NULL, 1, &gTask, 0);
+  Serial.printf("API: network task replaced (%u in a row); heap free %u, blk %u\n", (unsigned)gRestartsInARow, (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap());
+  return gTask != NULL;
 }
 uint8_t mapiStalledOp() { return gOpKind; }
 
@@ -180,6 +216,6 @@ void mapiBegin() {
   static bool started = false;
   if (started) return;
   started = true;
-  xTaskCreatePinnedToCore(workerTask, "mapi", MAPI_TASK_STACK, NULL, 1, NULL, 0);
+  xTaskCreatePinnedToCore(workerTask, "mapi", MAPI_TASK_STACK, NULL, 1, &gTask, 0);
 }
 #endif

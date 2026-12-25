@@ -28,7 +28,7 @@ static const Tr TABLE[] = {
 #if !KIOSK_DEMO
   { "Pembayaran belum tersedia", "Payment not available" },
   { "Belum ada paket", "No programs yet" },
-  { "Membuat kode QR...", "Creating the QR code..." },
+  { "Membuat kode QR...", "Creating the QR code..." }, { "Gagal, coba lagi", "Failed, try again" }, { "Coba lagi", "Try again" },
   { "Mesin sedang dipakai", "The machine is in use" }, { "Mesin sedang dipesan", "The machine is reserved" },
   { "Paket tidak tersedia", "This program is not available" }, { "Pembayaran sedang\ngangguan", "Payments are\nnot working now" },
   { "Kiosk belum terdaftar", "This kiosk is not registered" }, { "Waktu pembayaran habis", "Payment time is over" },

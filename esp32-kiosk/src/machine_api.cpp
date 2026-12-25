@@ -6,6 +6,7 @@
 #include "mapi_platform.h"
 #include "mapi_json.h"
 #include "mapi_sign.h"
+#include "mapi_policy.h"
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -67,6 +68,10 @@ bool docOk;
 uint32_t backoffMs, nextTryMs;
 int32_t clockAdj;
 uint8_t rr;
+uint32_t goodCount;                                  // requests the server answered (for the restart escalation in mapi_esp32.cpp)
+char staleRef[48];                                   // "<role>:<payment id>" of a payment left behind by a restart (loaded at start); "" = none
+char savedRef[48];                                   // what is in NVS now
+bool staleLoaded;
 
 const char *ROLE_NAME[MAPI_ROLES] = { "washer", "dryer" };
 
@@ -263,6 +268,17 @@ unsigned mapiProgramCount(int role) {
   Lock l;
   return g.nprog[role];
 }
+uint32_t mapiGoodCount() { Lock l; return goodCount; }
+bool mapiPayOpen() { Lock l; return g.pay.state == MPAY_CREATING || g.pay.state == MPAY_PENDING; }
+// The network task was replaced because one call hung: whatever it was doing is gone. A payment that was being created is reported as failed
+// (the screen offers "try again"); a waiting one is polled again by the new task.
+void mapiWorkerRestarted() {
+  Lock l;
+  docOk = false;
+  if (g.pay.state == MPAY_CREATING) { g.pay.state = MPAY_FAILED; g.pay.err = ME_OFFLINE; g.pay.rev++; }
+  g.payCreate = false;
+  g.suspended = false;
+}
 uint32_t mapiEpoch() { Lock l; return nowEpoch(); }
 bool mapiTakePrograms(int role, MapiProgram *out, int *n) {
   if (role < 0 || role >= MAPI_ROLES) return false;
@@ -383,15 +399,28 @@ int call(int role, const char *method, const char *path, const char *body, const
   }
   docOk = false;
   if (!nowEpoch()) { setErr("clock not set"); ms::wipe(secret, sizeof secret); return 0; }      // before a TLS session: the certificate's dates cannot be checked against 1970
-  if (!t.isOpen()) {
-    if (!mp::memoryOk()) { setErr("low memory"); ms::wipe(secret, sizeof secret); return 0; }
-    uint32_t t0 = mp::millis();
-    if (!t.open(host, port, tls, 12000)) { setErr("cannot connect"); ms::wipe(secret, sizeof secret); return 0; }
-    mp::log("API: connected to %s in %lu ms", host, (unsigned long)(mp::millis() - t0));
-  }
+  docOk = false;
   size_t bodyLen = body ? strlen(body) : 0;
   int status = 0;
-  for (int attempt = 0; attempt < 2; attempt++) {
+  bool skewTried = false, freshTried = false;
+  const bool trace = strstr(path, "/payments") != NULL;                // the payment steps are logged with their duration and the heap
+  const uint32_t tCall = mp::millis();
+  for (int attempt = 0; attempt < 3; attempt++) {
+    const bool reused = t.isOpen();
+    if (!reused) {
+      uint32_t hf, hb;
+      mp::heap(&hf, &hb);
+      if (!mp::memoryOk()) {
+        setErr("low memory");
+        mp::log("API: not opening TLS: low memory (free %lu, largest block %lu)", (unsigned long)hf, (unsigned long)hb);
+        ms::wipe(secret, sizeof secret);
+        return 0;
+      }
+      uint32_t t0 = mp::millis();
+      if (!t.open(host, port, tls, MAPI_CONNECT_MS)) { setErr("cannot connect"); ms::wipe(secret, sizeof secret); return 0; }
+      mp::heap(&hf, &hb);
+      mp::log("API: connected to %s in %lu ms (heap free %lu, blk %lu)", host, (unsigned long)(mp::millis() - t0), (unsigned long)hf, (unsigned long)hb);
+    }
     uint32_t e = nowEpoch();
     if (!e) { setErr("clock not set"); t.close(); ms::wipe(secret, sizeof secret); return 0; }
     char ts[16], nonce[20], sig[65];
@@ -404,10 +433,26 @@ int call(int role, const char *method, const char *path, const char *body, const
     ms::wipe(sig, sizeof sig);
     if (hl <= 0 || hl >= (int)sizeof hdr) { setErr("request too long"); ms::wipe(secret, sizeof secret); return 0; }
     mh::Reply r;
-    status = mh::exchange(t, host, method, path, hdr, body, bodyLen, rx, sizeof rx, r, 12000);
+    const uint32_t tReq = mp::millis();
+    status = mh::exchange(t, host, method, path, hdr, body, bodyLen, rx, sizeof rx, r, MAPI_REPLY_MS);
     if (outReply) *outReply = r;
+    if (trace) {
+      uint32_t hf, hb;
+      mp::heap(&hf, &hb);
+      mp::log("PAY: %s %s -> %d in %lu ms (heap free %lu, blk %lu)", method, path, status, (unsigned long)(mp::millis() - tReq), (unsigned long)hf, (unsigned long)hb);
+    }
     if (status == 0 || r.close) t.close();
-    if (status == 0) { setErr("no reply"); break; }
+    if (status == 0) {
+      // A kept-alive connection the server or a NAT dropped fails at once on its first use: send the same request again on a new connection
+      // (every request is safe to repeat: payments carry client_ref, events event_id). A slow failure is a timeout: no second try, the caller's backoff applies.
+      if (!freshTried && mapiRetryFresh(0, reused, 0) && (uint32_t)(mp::millis() - tCall) < 3000UL) {
+        freshTried = true;
+        mp::log("API: the kept connection was dead (%s), trying a new one", path);
+        continue;
+      }
+      setErr("no reply");
+      break;
+    }
     int n = (status == 304 || r.truncated || !r.bodyLen) ? -1 : mj::parse(doc, rx, r.bodyLen, tk, MAPI_TOKENS);
     docOk = n > 0;
     if (status == 401 && docOk) {                                      // clock more than 60 s off: take the server's time once and sign again
@@ -415,7 +460,8 @@ int call(int role, const char *method, const char *path, const char *body, const
       int er = mj::get(doc, 0, "error");
       mj::getStr(doc, er, "code", code, sizeof code);
       long st = 0;
-      if (!strcmp(code, "TIMESTAMP_SKEW") && attempt == 0 && (mj::getNum(doc, 0, "server_time", &st) || mj::getNum(doc, er, "server_time", &st)) && st > 1700000000L) {
+      if (!strcmp(code, "TIMESTAMP_SKEW") && !skewTried && (mj::getNum(doc, 0, "server_time", &st) || mj::getNum(doc, er, "server_time", &st)) && st > 1700000000L) {
+        skewTried = true;
         uint32_t raw = mp::epoch();
         clockAdj = (int32_t)((int64_t)st - (int64_t)raw);
         mp::log("API: clock was %ld s off, corrected", (long)clockAdj);
@@ -439,6 +485,7 @@ void errCode(char *out, size_t n) {
 // A request that worked or failed: keep the connection health in one place.
 void markOk(int role) {
   Lock l;
+  goodCount++;
   g.okAt[role] = mp::millis();
   g.okEver = true;
   g.err[0] = 0;
@@ -684,6 +731,38 @@ void payFail(MapiErr e) {
   g.payCreate = false;
 }
 
+// The id of a payment that is waiting is kept in NVS, so that after a restart (which loses the payment) the kiosk can cancel it at the server
+// instead of running into 409 MACHINE_RESERVED until it expires. Called from the worker, outside the lock.
+void persistPayId() {
+  char want[48] = "";
+  {
+    Lock l;
+    if (g.pay.state == MPAY_PENDING && g.payId[0]) snprintf(want, sizeof want, "%d:%s", (int)g.pay.role, g.payId);
+  }
+  if (strcmp(want, savedRef)) { mp::saveStr("payid", want); copy(savedRef, sizeof savedRef, want); }
+}
+bool splitRef(const char *ref, int *role, char *id, size_t n) {
+  if (!ref[0] || ref[1] != ':' || (ref[0] != '0' && ref[0] != '1') || !ref[2]) return false;
+  *role = ref[0] - '0';
+  copy(id, n, ref + 2);
+  return true;
+}
+// Cancel the payment named by staleRef. Returns true when it is settled one way or the other (no need to try again).
+bool cancelStale(uint32_t now) {
+  int role; char id[40];
+  if (!splitRef(staleRef, &role, id, sizeof id)) { staleRef[0] = 0; mp::saveStr("payid", ""); savedRef[0] = 0; return true; }
+  char path[110];
+  snprintf(path, sizeof path, MAPI_PREFIX "/payments/%s/cancel", id);
+  int st = call(role, "POST", path, NULL, NULL);
+  if (st == 0 || st >= 500 || st == 401 || st == 403) { markFail(now, st); return false; }
+  markOk(role);
+  mp::log("PAY: payment %s left behind by a restart: cancel answered HTTP %d", id, st);     // 200 cancelled, 409 already paid or ended, 404 unknown: all final
+  staleRef[0] = 0;
+  mp::saveStr("payid", "");
+  savedRef[0] = 0;
+  return true;
+}
+
 void doPayCreate(uint32_t now) {
   char ref[40], prog[40], q1[48], q2[48], body[200];
   int role;
@@ -691,7 +770,17 @@ void doPayCreate(uint32_t now) {
   mj::quote(prog, q1, sizeof q1);
   mj::quote(ref, q2, sizeof q2);
   snprintf(body, sizeof body, "{\"program_id\":%s,\"client_ref\":%s}", q1, q2);
+  const uint32_t tPay = mp::millis();
   int st = call(role, "POST", MAPI_PREFIX "/payments", body, NULL);
+  if (st == 409 && docOk) {
+    char code[32];
+    errCode(code, sizeof code);
+    if (mapiCancelStaleAndRetry(mapiConflictKind(code), staleRef[0] != 0, false)) {
+      mp::log("PAY: 409 %s: cancelling the payment left behind by a restart, then creating again", code);
+      if (cancelStale(now)) st = call(role, "POST", MAPI_PREFIX "/payments", body, NULL);
+    }
+  }
+  mp::log("PAY: create finished: HTTP %d after %lu ms", st, (unsigned long)(mp::millis() - tPay));
   if ((st == 200 || st == 201) && docOk) {
     markOk(role);
     Lock l;
@@ -833,11 +922,19 @@ void mapiStep(uint32_t now) {
   if (!nowEpoch()) { setErr("waiting for the clock"); return; }
   if (backoffMs && !due(now, nextTryMs)) return;                       // waiting after a failure (nextTryMs is only meaningful then)
 
+  // 0. a payment this kiosk left behind when it restarted: cancel it at the server (once online), so the machine is not "reserved" until it expires
+  if (!staleLoaded) {
+    staleLoaded = true;
+    mp::loadStr("payid", staleRef, sizeof staleRef);
+    copy(savedRef, sizeof savedRef, staleRef);
+    if (staleRef[0]) mp::log("PAY: a payment was waiting when the kiosk restarted (%s): cancelling it", staleRef);
+  }
+  if (staleRef[0]) { bool busy; { Lock l; busy = g.payCreate; } if (!busy) { cancelStale(now); return; } }
   // 1. the customer's payment
   bool create, cancel;
   { Lock l; create = g.payCreate; cancel = g.payCancel && !g.payCreate; }
-  if (create) { doPayCreate(now); return; }
-  if (cancel) { doPayCancel(now); return; }
+  if (create) { doPayCreate(now); persistPayId(); return; }
+  if (cancel) { doPayCancel(now); persistPayId(); return; }
   // 2. answers to the server
   bool ack;
   { Lock l; ack = g.nack > 0 && due(now, g.ack[0].due); }
@@ -845,7 +942,7 @@ void mapiStep(uint32_t now) {
   // 3. waiting for the customer to pay
   bool pollPay;
   { Lock l; pollPay = g.pay.state == MPAY_PENDING && due(now, g.payPollAt); }
-  if (pollPay) { doPayPoll(now); return; }
+  if (pollPay) { doPayPoll(now); persistPayId(); return; }
   // 4. each machine in turn: its config, its commands, its heartbeat
   for (int k = 0; k < MAPI_ROLES; k++) {
     int r = (rr + k) % MAPI_ROLES;
@@ -868,6 +965,7 @@ void mapiTestReset() {
   memset(&g, 0, sizeof g);
   memset(R, 0, sizeof R);
   backoffMs = nextTryMs = 0; clockAdj = 0; rr = 0; docOk = false;
+  goodCount = 0; staleRef[0] = savedRef[0] = 0; staleLoaded = false;
 }
 uint32_t mapiTestClockAdjust() { return (uint32_t)clockAdj; }
 #endif

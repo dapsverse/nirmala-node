@@ -346,3 +346,60 @@ Layout check: `tools/sim/screenshots.sh` renders every page in **both languages*
 Serial symptom: `nvs_get_str ... lastver NOT_FOUND` twice, then ~20 s of silence, then `task_wdt ... loopTask`. Most likely cause (**a deduction from the code and the simulator, not proved on a device**): LVGL's memory pool (`LV_MEM_SIZE`, 24 KB) was already almost used up by the Info page at 1.8.4, and the three "Koneksi BE" rows pushed it over. LVGL is built without malloc/NULL asserts, so a failed allocation is silent and the next write misbehaves. Measured with `-DMEMPROBE` (tools/sim/memprobe.h, 64-bit pointers): Info page 31.5 KB at 331fbae, 34.1 KB now (peak 35.0 KB); the device is about 75 % of that. Mutex/PZEM/relay paths were read and are not the cause: the lock is only held for short copies, and the hang is after the BE rows were already written.
 
 Changes (1.8.4 + fix): pool 32 KB; the Info page stops adding rows when the largest free block is below 1 KB and stops updating texts below 384 B (`info_mem.h`, tests/infomem_test.cpp); serial lines `INFO: build start` / `INFO: build done in N ms, R rows (LVGL pool ...)`. If the hang comes back, the last `INFO:` line tells where it stopped. Check `INFO: build done` on a real kiosk: "peak" should stay well below the pool size.
+
+
+## Robustness of the payment path (kiosk restarted itself while the QR was being made)
+
+Field log (SET-7RJJ, fw 1.8.4): `payment created: pending` -> `a network call (3 ...) has not returned for a minute, restarting` -> `ssl_client (-76)` -> reset reason 3. The backend had answered
+`POST /payments` 201 in 2 s and `GET /payments/<id>` 200 in 10 ms; then nothing for ~60 s; after the reboot `POST /payments` gave 409.
+
+What was found, and what is proven:
+
+| # | Finding | Evidence | Status |
+|---|---------|----------|--------|
+| 1 | The stall guard could fire without any stall. `OpMark` stamped `millis() \| 1` on core 0; `mapiStalledMs()` computed `millis() - stamp` on core 1. When the stamp is one millisecond ahead of the reader's clock the unsigned difference is ~4.29e9 and exceeds the 60 s limit: `restarting`. | mapi_esp32.cpp (old lines 56-60, 168-171); main.cpp guardTick; the receive path stamps a new call every 250 ms slice, so the window is hit regularly while a payment is polled | PROVEN by analysis + host test (`policy_test`: stamp 1 ms ahead). NOT proven to be the single cause of the field restart (see 2) |
+| 2 | A truly hung call (60 s, BE silent) is not explained by the code: the socket is non-blocking (ssl_client.cpp:77), `recv` loops are bounded by `waitMs`, `-76` (NET_RECV_FAILED) is turned into `stop()` + `-1` by WiFiClientSecure::available(). | framework 3.20017 sources read | SUSPECTED only: possible causes left are a blocking lwip/mbedtls call under low heap, or the worker preempted. Cannot be reproduced without the hardware, so the firmware now survives it (item 3) instead of preventing it |
+| 3 | One hung call restarted the whole kiosk, also mid-payment or mid-cycle. | main.cpp guardTick (old) | PROVEN. Fixed: only the network task is replaced (mapiRestartWorker); full restart needs 5 useless replacements in a row, no cycle, no payment, 10 min uptime (mapi_policy.h) |
+| 4 | `MAPI_MIN_FREE_HEAP = 60000`: with Wi-Fi up the idle heap is 58-61 KB, so whenever the kept connection was closed the client answered "low memory" at random and the payment failed. | field MEM lines (free 58-61 KB), mapi_esp32.cpp | PROVEN by the numbers. Now free >= 46 KB and largest block >= 20 KB (a TLS session was seen at a minimum of 44.8 KB free) |
+| 5 | A kept-alive TLS connection that died while idle made the first request fail (no retry), reported as "offline" / payment failed. | machine_api.cpp call() | PROVEN by code, reproduced in the host test. Fixed: a failure on a REUSED connection within 3 s is repeated once on a new connection (requests are idempotent: client_ref, event_id) |
+| 6 | After a restart the pending payment is lost on the kiosk but stays pending on the backend: `POST /payments` -> 409 MACHINE_RESERVED until it expires (payment_timeout_s, default 300 s). | washable-be-verify src/payment/service.ts:49 (a pending payment of the machine -> MACHINE_RESERVED; the idempotency lookup is by client_ref only) | PROVEN. Fixed on the kiosk: the id of the waiting payment is saved in NVS (mapi/payid) and cancelled at boot, and on 409 the screen offers "Coba lagi". Backend recommendation below |
+| 7 | The pay page froze visually while the QR was made and failed after 3.5 s with a text and no way to retry. | main.cpp payTick | PROVEN. Spinner + "Membuat kode QR...", failure "Gagal, coba lagi" + "Coba lagi" button, page waits 45 s |
+
+Changes: `mapi_policy.h` (pure decisions, host tested), `mapi_esp32.cpp` (signed stall time, worker replacement, heap decision, NVS strings), `machine_api.cpp` (retry on fresh connection, timeouts 8 s connect / 10 s reply,
+409 recovery, stale payment cancel at boot, payment step logs), `main.cpp` (guardTick, pay page), `sys_reason.h` (restart reason in NVS, namespaces created at boot), `ota.cpp` / `relay_link.cpp` (log spam).
+
+### Serial log lines added
+
+`BOOT: previous restart reason=<text> (esp reset N: name)`, `PAY: POST /machine/v1/payments -> 201 in 2070 ms (heap free .., blk ..)`, `PAY: create finished: HTTP .. after .. ms`, `PAY: QR drawn in .. ms (heap ..)`,
+`API: connected to .. in .. ms (heap ..)`, `API: not opening TLS: low memory (free .., largest block ..)`, `API: network task replaced (n in a row)`, `PAY: payment .. left behind by a restart: cancel answered HTTP ..`.
+
+### Audit of the rest of the firmware (read-only findings are marked)
+
+| Area | Finding | Status / action |
+|------|---------|-----------------|
+| `mp::lock` uses `portMAX_DELAY` (mapi_esp32.cpp) | Every critical section is a few copies; the worker never holds it across a network call (checked all `Lock` scopes in machine_api.cpp). The replacement code refuses to delete the task if it is the mutex holder. | OK, no change |
+| `delay()` in loop path | main.cpp:476 LED self-test (setup only), 996-1000 pulse (10-60 ms), loop() `delay(<=5)`. No unbounded wait. | OK |
+| `while` loops | ota.cpp:202 download loop (own task, bounded by the HTTP timeout), relay_link.cpp:235 drains the UART (bounded by the 1 KB buffer). | OK |
+| loopTask watchdog | `esp_task_wdt_reset()` every loop(); lv_timer_handler of the Info page was fixed in 55a3303. No path longer than WDT_SECONDS (20 s) found. | OK (DUGAAN for untested long LVGL redraws) |
+| Restarts | every call site of `ESP.restart`; all now go through `sysRestart(reason)`. Memory guard no longer restarts within 200 s during a cycle/payment. | Fixed |
+| NVS spam | `Preferences nvs_open failed: NOT_FOUND` (read-only open of a namespace never written) and `nvs_get_str len fail: lastver NOT_FOUND` once per second on the Info page. | PROVEN, fixed: namespaces created at boot, keys tested with `isKey` first |
+| Relay `nack crc` + `hello` | The hello is repeated every 2 s while the Pro Mini boots, one log line each. | Log throttled to once per 10 s; the cause (slow Pro Mini start) is not a kiosk bug, DUGAAN that the first frames collide with the controller's boot noise |
+| Arduino `String` | Used on web-page / config / NVS paths (main.cpp 251-292, 656, 720, 803), not in the payment or polling path. Heap churn is limited to the settings web page. | Left (risk low); DUGAAN for fragmentation from the settings page |
+| Large stack | workerTask stack 12 KB (JSON, 6 KB reply buffer and token array are static). loopTask default 8 KB; no big local arrays found in guardTick/payTick. | OK |
+| Heap | The LVGL pool (32 KB, static) costs 8 KB of heap compared to 24 KB. Measured peak is 10 KB on normal pages, the Info page is the big one (see the Info section). | Kept at 32 KB; reducing the Info page and going back to 24 KB would free 8 KB, to be decided after measuring `INFO: build done` on the device |
+| QR render | `lv_qrcode_update` takes its work memory from LVGL's pool (not the heap) and runs in the UI task; it does not touch the TLS heap. | OK; timing is now logged (`PAY: QR drawn in .. ms`) |
+
+### To test on hardware (nothing here was run on a kiosk)
+
+1. A payment on a kiosk with Wi-Fi: watch `PAY:` lines, heap free/blk before and after the connection.
+2. Pull the router's WAN while the QR shows: the page keeps counting, no restart; reconnect: it is seen as paid.
+3. Make the POST fail (block the BE): spinner, then "Gagal, coba lagi", the button creates a new order.
+4. Reboot (reset button) while the QR is shown: boot log shows `BOOT: previous restart reason=none recorded`, then `PAY: ... cancelling it`, and a new payment works at once.
+5. Cut idle Wi-Fi for > 5 min then pay (stale kept connection): `the kept connection was dead` then success.
+6. Soak for hours: look for `network task replaced` (each one is a hang that used to restart the kiosk) and the heap lines.
+
+### Backend recommendation for the 409 (not changed here)
+
+`createPayment` throws 409 MACHINE_RESERVED when ANY pending payment exists for the machine, even one this same kiosk created before it restarted (new client_ref). Options, best first:
+(a) when the machine already has a pending payment, replace it: cancel the old one and create the new one in the same transaction (the kiosk is one customer at a time); (b) return the existing pending payment (with its qr_string) when program_id matches;
+(c) add `GET /machine/v1/payments/current` so the kiosk can cancel by itself after a restart (this firmware keeps the id itself, so (c) is only needed for kiosks that lost their NVS). The 409 body already carries `error.code`; the kiosk reads it.

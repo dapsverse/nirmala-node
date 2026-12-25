@@ -11,6 +11,7 @@
 void mapiBegin() {}                                         // the simulators call mapiStep() themselves, once per step
 bool otaNetBusy() { return false; }
 uint32_t mapiStalledMs() { return 0; } uint8_t mapiStalledOp() { return 0; }
+bool mapiRestartWorker() { return false; } uint8_t mapiRestartsInARow() { return 0; }
 
 // The server the pictures show: three programs on each machine, and the made-up QR of fake_qris.h for every order
 static void backendProgramsReset() {

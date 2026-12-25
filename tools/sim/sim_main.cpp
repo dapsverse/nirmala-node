@@ -433,7 +433,21 @@ static int runTests() {
   check("a refused order says why", curScr == SC_PAY && !lv_obj_has_flag(payMsg, LV_OBJ_FLAG_HIDDEN) && !strcmp(lv_label_get_text(payMsg), "Mesin sedang dipakai"));
   step(5000);
   check("and the page goes back to the programs", curScr == SC_CYCLE);
+  // a server failure: the page says so, keeps the "try again" button for a while, and the button makes a new order
+  backend.forceStatus = 500; backend.forceCode = "INTERNAL";
+  tapProgram(0, 0);
+  step(2500);
+  check("a server failure offers try again", curScr == SC_PAY && !lv_obj_has_flag(payRetry, LV_OBJ_FLAG_HIDDEN) && !strcmp(lv_label_get_text(payMsg), "Gagal, coba lagi"));
+  step(6000);
+  check("and the page waits for the button", curScr == SC_PAY && !lv_obj_has_flag(payRetry, LV_OBJ_FLAG_HIDDEN));
   backend.forceStatus = 0;
+  tap(160, 313); settle();
+  check("the button shows the spinner again", lv_obj_has_flag(payRetry, LV_OBJ_FLAG_HIDDEN) && !lv_obj_has_flag(paySpin, LV_OBJ_FLAG_HIDDEN));
+  bool placed = until(pending, 20000);
+  step(400);                                                            // the page draws the code at its next tick
+  check("and the new order is placed", placed && !lv_obj_has_flag(payQrObj, LV_OBJ_FLAG_HIDDEN) && lv_obj_has_flag(paySpin, LV_OBJ_FLAG_HIDDEN));
+  tap(32, 28); settle();
+  step(3000);
   idle();
 
   // the backend changes the programs while the programs are on the screen
