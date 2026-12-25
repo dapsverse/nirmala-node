@@ -595,8 +595,8 @@ static void pwrTick(uint32_t now) {
 #define PAUSE_BELOW_MS      (43UL * 60000UL)   // shorter programs end with a pause press first (the machine's own program is 45 minutes)
 // Which relay channel (1-4) of the controller is wired to which button, per machine (0 = washer, 1 = dryer). The controller knows nothing of
 // this: it only closes the channels the kiosk names for the seconds the kiosk names. Change the wiring here, not in the controller.
-static const uint8_t BTN_POWER_CH[2] = { 3, 4 };
-static const uint8_t BTN_PLAY_CH[2]  = { 1, 2 };
+static const uint8_t BTN_POWER_CH[2] = { 1, 2 };
+static const uint8_t BTN_PLAY_CH[2]  = { 3, 4 };
 static inline uint8_t btnPower(int k) { return (uint8_t)(1u << (BTN_POWER_CH[k] - 1)); }
 static inline uint8_t btnPlay(int k)  { return (uint8_t)(1u << (BTN_PLAY_CH[k] - 1)); }
 enum : uint8_t { OFF_NONE = 0, OFF_POWER = 1, OFF_PAUSE = 2 };   // OFF_POWER = 1 is what older firmware saved as "true"
