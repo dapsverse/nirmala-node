@@ -6,7 +6,7 @@
     python3 tools/build_ota.py --publish --yes-i-am-sure
                                                      # builds nothing: checks dist/ota again and COPIES it to ota-dashboard/public/fw/
 
-The kiosk polls https://nirmala-node-flasher.vercel.app/fw/manifest.json (the address the flasher fills in) and takes firmware.bin from the same folder.
+The kiosk polls https://fw.backend-nirmalah.web.id/fw/manifest.json (the address the flasher fills in) and takes firmware.bin from the same folder.
 ota-dashboard/public/fw/ is intentionally EMPTY until a release is approved: copying into it is what publishes, and the site is then deployed by hand
 (Vercel CLI, flasher project). dist/ is not committed.
 
@@ -131,7 +131,7 @@ def publish():
     for name in FILES:
         shutil.copy(OUT / name, PUBLIC / name)
     summary(json.loads((PUBLIC / "manifest.json").read_text(encoding="utf-8")))
-    print(f"\nCopied to {PUBLIC}. Nothing is live until the flasher project is deployed (Vercel CLI). The URL will be https://nirmala-node-flasher.vercel.app/fw/manifest.json")
+    print(f"\nCopied to {PUBLIC}. Nothing is live until the flasher project is deployed (Vercel CLI). The URL will be https://fw.backend-nirmalah.web.id/fw/manifest.json")
 
 
 def main():
