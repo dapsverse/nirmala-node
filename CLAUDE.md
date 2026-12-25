@@ -8,6 +8,7 @@ ESP32 kiosk (`esp32-kiosk/`), relay controller (`promini-relay/`), web flasher (
 - Bug found: `nirmala-node-flasher.vercel.app` fails TLS on the kiosk, because `GlobalSign Root CA` is missing from `esp32-kiosk/data/cert/x509_crt_bundle.bin`.
 - Fixed: the flasher now fills in the custom domain by default. The flasher project still has to be deployed by hand for it to take effect.
 - Kiosk 1.9.0 + relay 0.5.0: washer cycle ends when the A2 sensor (>= 0.3 V = running) was on and then stays off for 10 s. Published for OTA; the Pro Mini must be flashed over USB; not yet tried on a real machine.
+- Kiosk 1.10.0 (not published for OTA): the web form (Settings > "Isi kode (scan QR)", same Wi-Fi) also takes outlet ID, set code and both device secrets; validated like USB, never shown back. Not yet tried on a device.
 - Open: the CA bundle is unchanged. Kiosks already set to the `vercel.app` URL must have it changed (web form or "Send settings only").
 
 ## Tests

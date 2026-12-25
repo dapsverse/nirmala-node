@@ -80,6 +80,13 @@ class Session {
     return NONE;
   }
 
+  // The same rule for a value that arrives another way (the kiosk's web form).
+  static bool validValue(const char *key, const char *v) {
+    for (const Rule &r : RULES)
+      if (!strcmp(key, r.key)) return strlen(v) <= r.max && valid(r, v);
+    return false;
+  }
+
   template <class F> void forEach(F apply) const {
     for (int i = 0; i < RULE_COUNT; i++)
       if (has_[i]) apply(RULES[i].key, val_[i]);
