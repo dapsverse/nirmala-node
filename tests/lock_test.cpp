@@ -14,7 +14,7 @@ int main() {
   assert(!cyclock::stopped(s, 0, 200002) && !cyclock::stopped(s, 0, 209999));          // open, but not long enough
   assert(!cyclock::stopped(s, 1, 210000) && !cyclock::stopped(s, 0, 211000));          // flicker starts the wait again
   assert(!cyclock::stopped(s, -1, 230000) && !cyclock::stopped(s, 0, 231000));         // unknown breaks the run
-  assert(!cyclock::stopped(s, 0, 350999));
-  assert(cyclock::stopped(s, 0, 351000));                                              // off for two minutes
+  assert(!cyclock::stopped(s, 0, 320999));
+  assert(cyclock::stopped(s, 0, 321000));                                              // off for 90 seconds
   puts("lock_test: ok");
 }

@@ -10,7 +10,7 @@
 #define LOCK_HOLD_MS 10000UL
 #endif
 #ifndef LOCK_OFF_HOLD_MS
-#define LOCK_OFF_HOLD_MS 120000UL
+#define LOCK_OFF_HOLD_MS 90000UL
 #endif
 
 namespace cyclock {
