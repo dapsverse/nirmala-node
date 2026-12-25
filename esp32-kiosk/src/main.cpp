@@ -185,6 +185,9 @@ struct Job { JobState st; JobStep step; uint8_t opt; uint32_t stepAt, startMs, d
 static Job jobs[2];                                         // [0] wash, [1] dry
 #include "pzem_cycle.h"
 #include "cycle_lock.h"
+#include "job_pause.h"
+static jpause::State jobPause[2];                           // [0] wash, [1] dry
+static bool jobPausable(int k) { return jobs[k].st == JS_RUN && jobs[k].step == ST_RUN; }
 static bool anyJobRunning() { return jobs[0].st == JS_RUN || jobs[1].st == JS_RUN; }
 
 // ============================== SETTINGS (persisted in NVS) ==============================
@@ -557,6 +560,7 @@ static void pwrTick(uint32_t now) {
   for (int k = 0; k < 2; k++) {
     bool running = jobs[k].st == JS_RUN && jobs[k].step == ST_RUN;
     if (!running) { pwrAgg[k].active = false; pwrEnd[k] = false; pzem::idleReset(pwrIdle[k]); if (k == 0) washLock = cyclock::State(); continue; }
+    if (jobPause[k].paused) { if (k == 0) washLock = cyclock::State(); pzem::idleReset(pwrIdle[k]); continue; }
     if (k == 0 && !pwrEnd[0] && cyclock::stopped(washLock, rl.up ? rl.lock : -1, now)) { pwrEnd[0] = true; Serial.println("LOCK wash stopped"); }
     if (!pwrAgg[k].active) { pzem::reset(pwrAgg[k], now); pzem::idleReset(pwrIdle[k]); pwrLogAt[k] = now + PZEM_LOG_MS; }
     pzem::Sample s = {};
@@ -626,6 +630,19 @@ static void offFlagSave(int k) {
   if (!p.begin("jobs", false)) return;
   char key[3] = { 'o', (char)('0' + k), 0 };
   if (p.getUChar(key, 0) != offStage[k]) p.putUChar(key, offStage[k]);
+  p.end();
+}
+static void pauseSave(int k) {
+  Preferences p;
+  if (!p.begin("jobs", false)) return;
+  char key[3] = { 'p', (char)('0' + k), 0 };
+  if (p.getBool(key, false) != jobPause[k].paused) p.putBool(key, jobPause[k].paused);
+  p.end();
+}
+static void pauseLoad() {                                    // a paused cycle stays paused over a restart
+  Preferences p;
+  if (!p.begin("jobs", true)) return;
+  for (int k = 0; k < 2; k++) { char key[3] = { 'p', (char)('0' + k), 0 }; jobPause[k].want = jobPause[k].paused = p.getBool(key, false); }
   p.end();
 }
 static void offFlagLoad() {
@@ -724,6 +741,8 @@ static void jobsRestore() {
 // Begin a cycle: `minutes` of this program on machine k, started by the command `cmdId` ("" when no command did, e.g. the serial test keys).
 static void jobBegin(int k, const char *name, uint32_t minutes, const char *cmdId) {
   if (jobs[k].st == JS_RUN) return;                        // already running: never restart a paid cycle
+  jobPause[k] = jpause::State();
+  pauseSave(k);
   jobs[k].opt = 0;
   strlcpy(jobs[k].name, name, sizeof jobs[k].name);
   strlcpy(jobs[k].cmdId, cmdId ? cmdId : "", sizeof jobs[k].cmdId);
@@ -845,6 +864,17 @@ static bool backendCommand(const MapiCmd &c, uint32_t now) {
     mapiAck(k, c.id, "done", NULL);
     return true;
   }
+  if (!strcmp(c.type, "PAUSE") || !strcmp(c.type, "RESUME")) {   // from the owner's / admin's dashboard
+    if (!seenHas(c.id)) {                                        // delivered again: answer again, change nothing
+      uint32_t epP = mapiEpoch();
+      if (c.expiresAt && epP && epP >= c.expiresAt) { backendReject(c, "expired"); return true; }
+      if (!jobPausable(k)) { backendReject(c, "not_running"); return true; }
+      jobPause[k].want = c.type[0] == 'P';
+      seenAdd(c.id);
+    }
+    mapiAck(k, c.id, "done", NULL);
+    return true;
+  }
   if (strcmp(c.type, "START")) { backendReject(c, "unsupported"); return true; }
   if (seenHas(c.id)) {                                       // delivered again: answer again, run nothing
     mapiAck(k, c.id, "started", NULL);
@@ -951,7 +981,17 @@ static void jobsTick(uint32_t now) {
         if (pulseTry(btnPlay(k), now)) { jobs[k].step = ST_RUN; jobs[k].startMs = now; jobSave(k, now); Serial.printf("JOB %s running\n", k ? "dry" : "wash"); }
       }
     }
-    if (jobs[k].st == JS_RUN && jobs[k].step == ST_RUN && (jobElapsed(k, now) >= jobs[k].durMs || pwrEnd[k])) {
+    if (jobPausable(k)) {
+      if (jpause::tick(jobPause[k], now, jobs[k].startMs, [&] { return pulseTry(btnPlay(k), now); })) {
+        pauseSave(k);
+        jobSave(k, now);
+        Serial.printf("JOB %s %s\n", k ? "dry" : "wash", jobPause[k].paused ? "paused by user" : "resumed");
+      }
+    } else if (jobs[k].st != JS_RUN && (jobPause[k].want || jobPause[k].paused)) {
+      jobPause[k] = jpause::State();
+      pauseSave(k);
+    }
+    if (jobPausable(k) && !jobPause[k].paused && (jobElapsed(k, now) >= jobs[k].durMs || pwrEnd[k])) {
       jobs[k].st = JS_DONE;
       jobs[k].doneMs = now;
       // a machine that stopped by itself (pwrEnd) is only powered off: a press on play/pause could start it again
@@ -1995,7 +2035,15 @@ static lv_obj_t *buildSuccess() {
 
 // ============================== SCREEN: RUN (wash / dry) ==============================
 static int runLastSec = -1;
-static lv_obj_t *runArc, *runTimeLbl;
+static lv_obj_t *runArc, *runTimeLbl, *runStateLbl, *runPauseLbl;
+static bool pinPause = false;                 // PIN pad opened to pause / resume the cycle
+static uint32_t pinUnlockedUntil = 0;         // a right PIN is good for 5 minutes: whoever has just signed in is not asked again
+static void pauseToggle() { if (jobPausable(svc)) jobPause[svc].want = !jobPause[svc].paused; }
+static void evtPause(lv_event_t *) {
+  if (pinUnlockedUntil && (int32_t)(pinUnlockedUntil - millis()) > 0) { pauseToggle(); return; }
+  pinPause = true;
+  showScreen(SC_PIN);
+}
 
 #if KIOSK_DEMO
 static void evtSkip(lv_event_t *) { if (jobs[svc].st == JS_RUN) jobs[svc].startMs = millis() - jobs[svc].durMs; }
@@ -2024,12 +2072,17 @@ static lv_obj_t *buildRun() {
 
   mkLblC(s, "Sisa waktu", &f_nunito_14, C_LIGHT, 314);
   runTimeLbl = mkLblC(s, "00:00", &f_fredoka_64, C_WHITE, 330);
-  mkLblC(s, dry ? "Mengeringkan" : "Mencuci", &f_fredoka_28, dry ? C_ORANGE : C_TEAL, 404);      // what is going on now
+  runStateLbl = mkLblC(s, dry ? "Mengeringkan" : "Mencuci", &f_fredoka_28, dry ? C_ORANGE : C_TEAL, 404);      // what is going on now
 #if KIOSK_DEMO
 
   lv_obj_t *skip = mkPill(s, "Demo: lompat ke selesai", 50, 440, 220, 34, dry ? lv_color_hex(0x2A3B38) : C_NAVY, C_LIGHT, &f_nunito_14, evtSkip, NULL);
   lv_obj_set_style_border_width(skip, 2, 0);
   lv_obj_set_style_border_color(skip, ac, 0);
+#endif
+
+#if !KIOSK_DEMO
+  lv_obj_t *pb = mkPill(s, "Jeda", 85, 440, 150, 36, C_NAVY3, C_WHITE, &f_fredoka_20, evtPause, NULL);
+  runPauseLbl = lv_obj_get_child(pb, 0);
 #endif
 
   runLastSec = -1;
@@ -2039,6 +2092,15 @@ static lv_obj_t *buildRun() {
 static void runTick(uint32_t now) {
   if (jobs[svc].st != JS_RUN) { showScreen(SC_DONE); return; }     // the job engine already switched the relays off
   uint32_t runDurMs = jobs[svc].durMs, el = jobElapsed(svc, now);
+#if !KIOSK_DEMO
+  static int lastPaused = -1;
+  if (runLastSec < 0) lastPaused = -1;                               // a new page: write the labels again
+  if (lastPaused != (int)jobPause[svc].paused) {
+    lastPaused = jobPause[svc].paused;
+    lv_label_set_text(runStateLbl, tr(lastPaused ? "Dijeda" : (svc == 1 ? "Mengeringkan" : "Mencuci")));
+    lv_label_set_text(runPauseLbl, tr(lastPaused ? "Lanjutkan" : "Jeda"));
+  }
+#endif
   int remain = jobRemainSec(svc, now);
   if (remain != runLastSec) {
     runLastSec = remain;
@@ -2122,6 +2184,8 @@ static void evtPinKey(lv_event_t *e) {
   pinUpdateDots();
   if (pinLen == n) {
     if (strcmp(pinBuf, cfg.pin) == 0) {
+      pinUnlockedUntil = (millis() + 300000UL) | 1;
+      if (pinPause) { pauseToggle(); showScreen(SC_RUN); return; }
       if (pinReveal) infoRevealUntil = millis() + 30000;
       showScreen(pinReveal ? SC_INFO : SC_SETTINGS);
     } else {
@@ -2150,9 +2214,9 @@ static void mkNumPad(lv_obj_t *s, int y0, lv_event_cb_t cb) {
 
 static lv_obj_t *buildPin() {
   lv_obj_t *s = mkScreen(C_NAVY);
-  mkHeader(s, pinReveal ? SC_INFO : SC_IDLE, NULL);
+  mkHeader(s, pinPause ? SC_RUN : (pinReveal ? SC_INFO : SC_IDLE), NULL);
   mkLblC(s, "PIN admin", &f_fredoka_28, C_WHITE, 60);                                  // 60..95
-  mkLblC(s, pinReveal ? "Masukkan PIN untuk menampilkan\ndata sensitif" : "Masukkan PIN untuk membuka\npengaturan",
+  mkLblC(s, pinPause ? "Masukkan PIN untuk\nmenjeda mesin" : pinReveal ? "Masukkan PIN untuk menampilkan\ndata sensitif" : "Masukkan PIN untuk membuka\npengaturan",
          &f_nunito_14, C_LIGHT, 100, 280);                                             // 100..140
   int n = pinTarget();
   int x0 = (SCREEN_W - (n * 16 + (n - 1) * 14)) / 2;
@@ -3568,7 +3632,7 @@ static void swapNow(Scr id, bool first) {
   lv_obj_t *n = BUILDERS[id]();
   curScr = id;
   if (id == SC_SETTINGS || id == SC_WIFI || id == SC_EDIT || id == SC_WEB) webStart(); else webStop();
-  if (id != SC_PIN) pinReveal = false;
+  if (id != SC_PIN) pinReveal = pinPause = false;
 #if KIOSK_DEMO
   if (id == SC_IDLE) { infoRevealUntil = 0; memberReset(); }
 #else
@@ -3617,7 +3681,7 @@ static void backendTick(uint32_t now) {
   }
   for (int k = 0; k < 2; k++) mapiSetRunCmd(k, jobs[k].st == JS_RUN ? jobs[k].cmdId : "");
   for (int k = 0; k < 2; k++)
-    mapiSetState(k, jobs[k].st == JS_RUN ? "running" : (!controllerReady() ? "error" : (payWaiting(k) ? "awaiting_payment" : "idle")));
+    mapiSetState(k, jobs[k].st == JS_RUN ? (jobPause[k].paused ? "paused" : "running") : (!controllerReady() ? "error" : (payWaiting(k) ? "awaiting_payment" : "idle")));
   mapiSuspend(otaNetBusy());           // an update check or download needs the memory of the connection
 }
 #endif
@@ -3964,6 +4028,7 @@ void setup() {
   rlSetDebugHandler(debugKey);
 #endif
   offFlagLoad();
+  pauseLoad();
   jobsRestore();
 #if !KIOSK_DEMO
   backendBoot();
