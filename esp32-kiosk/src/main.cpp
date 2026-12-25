@@ -2552,7 +2552,7 @@ static void webRoot() {
   if (!webAuth()) return;
   String msg;
   if (web.hasArg("ok")) msg = String("<p class=ok>") + tr("Tersimpan. Layar mesin ikut diperbarui.") + "</p>";
-  else if (web.hasArg("e")) msg = String("<p class=err>") + tr(web.arg("e") == "1" ? "API URL harus diawali http:// atau https://" : (web.arg("e") == "3" ? "URL OTA harus diawali https://" : "Isi terlalu panjang atau tidak valid")) + "</p>";
+  else if (web.hasArg("e")) msg = String("<p class=err>") + tr(web.arg("e") == "4" ? "ID outlet, set code, atau secret tidak valid" : web.arg("e") == "1" ? "API URL harus diawali http:// atau https://" : (web.arg("e") == "3" ? "URL OTA harus diawali https://" : "Isi terlalu panjang atau tidak valid")) + "</p>";
   String h = F("<!doctype html><html lang=");
   h += g_lang == LANG_EN ? "en" : "id";
   h += F("><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>");
@@ -2595,7 +2595,20 @@ static void webRoot() {
   h += htmlEsc(cfg.otaUrl);
   h += F("\"><small>");
   h += tr("Kosongkan untuk menonaktifkan pembaruan firmware otomatis.");
-  h += F("</small><button>");
+  h += F("</small>");
+  static const char *const CRED[4][2] = { { "outlet", "ID outlet" }, { "setcode", "Set code" }, { "secw", "Secret mesin cuci" }, { "secd", "Secret pengering" } };
+  const char *stored[4] = { cfg.outletId, cfg.setCode, cfg.secretW, cfg.secretD };
+  for (int i = 0; i < 4; i++) {
+    h += F("<label>");
+    h += tr(CRED[i][1]);
+    h += F("</label><input autocomplete=off autocapitalize=off spellcheck=false name=");
+    h += CRED[i][0];
+    if (i >= 2) h += F(" type=password");
+    h += F(" placeholder=\"");
+    h += tr(stored[i][0] ? "tersimpan - kosongkan jika tidak diubah" : "belum diisi");
+    h += F("\">");
+  }
+  h += F("<button>");
   h += tr("Simpan");
   h += F("</button></form></main></body></html>");
   web.send(200, "text/html; charset=utf-8", h);
@@ -2616,6 +2629,18 @@ static void webSave() {
   if (ota.length() && !ota.startsWith("https://") && !(OTA_ALLOW_HTTP && ota.startsWith("http://"))) {
     web.sendHeader("Location", "/?e=3"); web.send(303); return;
   }
+  // dashboard credentials: all are checked before anything is stored; an empty field keeps the stored value
+  static const char *const CRED[4] = { "outlet", "setcode", "secw", "secd" };
+  String cred[4];
+  for (int i = 0; i < 4; i++) {
+    cred[i] = web.arg(CRED[i]);
+    cred[i].trim();
+    if (cred[i].length() && !prov::Session::validValue(CRED[i], cred[i].c_str())) { web.sendHeader("Location", "/?e=4"); web.send(303); return; }
+  }
+  if (cred[0].length()) strlcpy(cfg.outletId, cred[0].c_str(), sizeof cfg.outletId);
+  if (cred[1].length()) strlcpy(cfg.setCode, cred[1].c_str(), sizeof cfg.setCode);
+  if (cred[2].length()) strlcpy(cfg.secretW, cred[2].c_str(), sizeof cfg.secretW);
+  if (cred[3].length()) strlcpy(cfg.secretD, cred[3].c_str(), sizeof cfg.secretD);
   strlcpy(cfg.otaUrl, ota.c_str(), sizeof cfg.otaUrl);
   strlcpy(cfg.owner, owner.c_str(), sizeof cfg.owner);
   strlcpy(cfg.ownerId, oid.c_str(), sizeof cfg.ownerId);
@@ -2909,7 +2934,7 @@ static lv_obj_t *buildSettings() {
 
   int y = 0;
   mkRow(list, y, 60, LV_SYMBOL_WIFI, "Wi-Fi", C_MINT, evtSetWifi, &setVal[0]);        y += 68;
-  mkRow(list, y, 60, LV_SYMBOL_UPLOAD, "Form web (buka dari PC)", C_TEAL, evtSetWeb, &setWebLbl);   y += 68;
+  mkRow(list, y, 60, LV_SYMBOL_UPLOAD, "Isi kode (scan QR)", C_TEAL, evtSetWeb, &setWebLbl);   y += 68;
   mkRow(list, y, 60, LV_SYMBOL_KEYBOARD, "PIN admin", C_ORANGE, evtSetPin, &setVal[1]); y += 68;
   mkRow(list, y, 60, LV_SYMBOL_CHARGE, "Kesehatan relay", C_MINT, evtSetHealth, &setVal[4]);   y += 68;
   mkRow(list, y, 60, LV_SYMBOL_SETTINGS, "Tes relay", C_BLUE, evtSetRelay, &setVal[2]);   y += 68;
@@ -3204,7 +3229,7 @@ static lv_obj_t *buildWebInfo() {
   webMsg = mkLbl(webQrCard, "Wi-Fi belum\nterhubung", &f_nunito_16, C_NAVY);
   lv_obj_set_style_text_align(webMsg, LV_TEXT_ALIGN_CENTER, 0);
   lv_obj_center(webMsg);
-  mkLblC(s, "Scan dengan HP, atau buka\nalamat di bawah dari PC", &f_nunito_14, C_LIGHT, 256, 290);   // 256..296
+  mkLblC(s, "Scan pakai HP di Wi-Fi yang sama,\nlalu isi kode dari dashboard", &f_nunito_14, C_LIGHT, 256, 290);   // 256..296
   lv_obj_t *card = mkBox(s, 12, 304, 296, 164, C_NAVY2, 18);                  // 304..468
   static const char *KEYS[4] = { "Alamat", "Alamat IP", "Login", "Kata sandi" };
   for (int i = 0; i < 4; i++) {
@@ -3215,7 +3240,7 @@ static lv_obj_t *buildWebInfo() {
     lv_obj_set_size(webVal[i], 168, 20);
     lv_obj_set_pos(webVal[i], 112, 12 + i * 26);
   }
-  lv_obj_t *note = mkLbl(card, "Isi dari PC: pemilik, ID pemilik, ID mesin,\nserver API, kunci API, URL OTA.", &f_nunito_14, C_LIGHT);
+  lv_obj_t *note = mkLbl(card, "Isi: ID outlet, set code, secret mesin,\npemilik, ID mesin, server API, URL OTA.", &f_nunito_14, C_LIGHT);
   lv_obj_set_pos(note, 14, 122);
   webQrLast[0] = 0;
   webInfoRefresh();
