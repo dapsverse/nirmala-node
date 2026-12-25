@@ -27,5 +27,11 @@ trap 'rm -f "$bin" "$mbin" "$pbin"' EXIT
 c++ -std=c++14 -Wall -Wextra -I esp32-kiosk/src tests/pzem_test.cpp -o "$pbin"
 "$pbin" | tail -2
 
+# 6. The Info page's guard against a full LVGL pool (esp32-kiosk/src/info_mem.h)
+ibin="$(mktemp -t infomem_test.XXXXXX)"
+trap 'rm -f "$bin" "$mbin" "$pbin" "$ibin"' EXIT
+c++ -std=c++14 -Wall -Wextra -I esp32-kiosk/src tests/infomem_test.cpp -o "$ibin"
+"$ibin" | tail -2
+
 # 3. The production firmware must stay free of demo code. (The dashboard's own demo mode, in ota-dashboard/, is a different thing and stays.)
 python3 tests/production_guard.py

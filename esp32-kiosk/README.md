@@ -340,3 +340,9 @@ The display transfer was never the bottleneck (DMA); the CPU time in LVGL's soft
 
 The log prints `frames/s`, render time per frame (`handler`) and the DMA wait every 2 s. `tools/sim/screenshots.sh bench` renders the same screens on a PC (relative profiling with `sample`/`perf`).
 Layout check: `tools/sim/screenshots.sh` renders every page in **both languages** (`docs/img/screens/` and `docs/img/screens-en/`) and runs a **layout linter** over each (in English it also flags leftover Indonesian words) (text crossing a card edge, text beyond the screen, truncated or overlapping text, text covered by another object) and prints `LINT total: 0` when clean.
+
+## Info page hang (kiosk froze when opening "Info perangkat", task watchdog reset)
+
+Serial symptom: `nvs_get_str ... lastver NOT_FOUND` twice, then ~20 s of silence, then `task_wdt ... loopTask`. Most likely cause (**a deduction from the code and the simulator, not proved on a device**): LVGL's memory pool (`LV_MEM_SIZE`, 24 KB) was already almost used up by the Info page at 1.8.4, and the three "Koneksi BE" rows pushed it over. LVGL is built without malloc/NULL asserts, so a failed allocation is silent and the next write misbehaves. Measured with `-DMEMPROBE` (tools/sim/memprobe.h, 64-bit pointers): Info page 31.5 KB at 331fbae, 34.1 KB now (peak 35.0 KB); the device is about 75 % of that. Mutex/PZEM/relay paths were read and are not the cause: the lock is only held for short copies, and the hang is after the BE rows were already written.
+
+Changes (1.8.4 + fix): pool 32 KB; the Info page stops adding rows when the largest free block is below 1 KB and stops updating texts below 384 B (`info_mem.h`, tests/infomem_test.cpp); serial lines `INFO: build start` / `INFO: build done in N ms, R rows (LVGL pool ...)`. If the hang comes back, the last `INFO:` line tells where it stopped. Check `INFO: build done` on a real kiosk: "peak" should stay well below the pool size.

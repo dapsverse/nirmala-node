@@ -40,6 +40,7 @@
 #define FW_LABEL FW_VERSION
 #endif
 #include "relay_link.h"
+#include "info_mem.h"
 #include "provision.h"
 #include "brand.h"
 #include <lvgl.h>
@@ -2886,10 +2887,19 @@ static const InfoDef INFO_DEF[IR_COUNT] = {
 };
 static lv_obj_t *infoList, *infoVal[IR_COUNT], *infoBtnLbl;
 
-static void infoSet(InfoRow r, const char *t) { if (strcmp(lv_label_get_text(infoVal[r]), tr(t))) lv_label_set_text(infoVal[r], t); }
+static bool infoPoolOk = true;      // false while LVGL's pool is nearly full (see info_mem.h): the texts are left as they are
+static bool infoPoolRoomForText() {
+  lv_mem_monitor_t mon;
+  lv_mem_monitor(&mon);
+  bool ok = infoMemTextFits(mon.free_biggest_size);
+  if (ok != infoPoolOk) { infoPoolOk = ok; Serial.printf("INFO: LVGL pool %s (largest free block %u B)\n", ok ? "has room again" : "nearly full, not updating texts", (unsigned)mon.free_biggest_size); }
+  return ok;
+}
+static void infoSet(InfoRow r, const char *t) { if (infoVal[r] && strcmp(lv_label_get_text(infoVal[r]), tr(t))) lv_label_set_text(infoVal[r], t); }
 #if !KIOSK_DEMO
 // One machine's heartbeat health: "OK" / "Gagal: reason" / "Belum ada", then the last good one and the failures in a row.
 static void infoBeLink(InfoRow row, int role) {
+  if (!infoVal[row]) return;
   MapiLinkInfo li = mapiLinkInfo(role);
   MapiLinkView v = mapiLinkSummary(li);
   char t[160], ago[24] = "-";
@@ -2905,6 +2915,7 @@ static void infoBeLink(InfoRow row, int role) {
 
 static void infoRefresh() {
   if (!infoList) return;
+  if (!infoPoolRoomForText()) return;
   uint32_t now = millis();
   bool rv = infoRevealed();
   char t[200], u[64];
@@ -2965,11 +2976,20 @@ static void infoRefresh() {
   infoSet(IR_DEMO, cfg.demo ? "aktif, 1 dtk = 1 mnt" : "mati (durasi asli)");
 #endif
   snprintf(t, sizeof t, "%d%%", cfg.bright); infoSet(IR_BRIGHT, t);
-  lv_label_set_text(infoBtnLbl, rv ? "Sembunyikan data sensitif" : "Tampilkan data sensitif (PIN)");
-  lv_obj_center(infoBtnLbl);
+  if (infoBtnLbl) lv_label_set_text(infoBtnLbl, rv ? "Sembunyikan data sensitif" : "Tampilkan data sensitif (PIN)");
+  if (infoBtnLbl) lv_obj_center(infoBtnLbl);
 }
 
 static lv_obj_t *buildInfo() {
+  uint32_t t0 = millis();
+  {
+    lv_mem_monitor_t mon;
+    lv_mem_monitor(&mon);
+    Serial.printf("INFO: build start (LVGL pool %u of %u B free, largest block %u)\n", (unsigned)mon.free_size, (unsigned)mon.total_size, (unsigned)mon.free_biggest_size);
+  }
+  memset(infoVal, 0, sizeof infoVal);
+  infoBtnLbl = NULL;
+  infoPoolOk = true;
   lv_obj_t *s = mkScreen(C_NAVY);
   mkHeader(s, SC_SETTINGS, NULL);
   lv_obj_t *t = mkLbl(s, "Info perangkat", &f_fredoka_28, C_WHITE);           // 58..93
@@ -2985,8 +3005,15 @@ static lv_obj_t *buildInfo() {
   int y = 48;
   lv_obj_t *card = NULL;
   int cy = 0, cardTop = 0;
+  int built = 0;
   for (int i = 0; i < IR_COUNT; i++) {
     const InfoDef &d = INFO_DEF[i];
+    {
+      lv_mem_monitor_t mon;
+      lv_mem_monitor(&mon);
+      if (!infoMemRowFits(mon.free_biggest_size)) { Serial.printf("INFO: LVGL pool full, page cut after %d of %d rows (largest free block %u B)\n", built, (int)IR_COUNT, (unsigned)mon.free_biggest_size); break; }
+    }
+    built++;
     if (d.section) {
       if (card) { lv_obj_set_height(card, cy + 6); y = cardTop + cy + 6 + 8; }
       cardTop = y;
@@ -3006,11 +3033,16 @@ static lv_obj_t *buildInfo() {
     lv_obj_set_height(infoVal[i], d.h - 4);
     cy += d.h;
   }
-  lv_obj_set_height(card, cy + 6);
+  if (card) lv_obj_set_height(card, cy + 6);
   y = cardTop + cy + 6 + 8;
   lv_obj_t *sp = mkBox(infoList, 0, y + 8, 4, 4, C_NAVY, 0);                  // scroll end spacer
   lv_obj_set_style_bg_opa(sp, LV_OPA_TRANSP, 0);
   infoRefresh();
+  {
+    lv_mem_monitor_t mon;
+    lv_mem_monitor(&mon);
+    Serial.printf("INFO: build done in %lu ms, %d rows (LVGL pool peak %u of %u B, largest free block %u)\n", (unsigned long)(millis() - t0), built, (unsigned)mon.max_used, (unsigned)mon.total_size, (unsigned)mon.free_biggest_size);
+  }
   return s;
 }
 
