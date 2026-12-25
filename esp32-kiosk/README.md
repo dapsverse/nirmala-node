@@ -268,6 +268,27 @@ Frame format: `{json}*CRC16\n` (CRC-16/CCITT-FALSE), for example `{"v":1,"t":"hb
 - **Controller firmware**: [`promini-relay/`](../promini-relay/) (PlatformIO, atmelavr, Arduino Pro Mini at 8 or 16 MHz). Relay 1-4 = `A0`, `A1`, `D7`, `D6`; what each relay is for is decided by the kiosk, closed when HIGH; RS485 on `D8`/`D9`. Build `cd promini-relay && pio run`, upload through a USB-serial adapter with `pio run -t upload` (16 MHz; `-e promini_8mhz` for an 8 MHz board). Kiosk 1.2.0 needs controller 0.3.0 or newer: flash both.
 - **Tests without hardware**: `tests/run_host_tests.sh` from the repo root (controller logic, and this firmware's link code against the controller core), and `tools/relay_sim.py` (pretends to be the controller over the ESP32 USB cable).
 
+## Power telemetry (PZEM)
+
+While a cycle runs (job state running, step "run") the kiosk reads that machine's power meter (PZEM-014/016 behind the relay controller) and keeps running aggregates only (no per-sample arrays): samples, average W, peak W, last W/mA, Wh used. This never changes when a cycle ends (unless the optional flag below is set). Code: `src/pzem_cycle.h` (portable, tested by `tests/pzem_test.cpp`), settings: `src/pzem_config.h`.
+
+- **Polling:** one meter question per second while a cycle runs (alternating when both machines run), one per 5 s when idle (so `cycle_started` has a recent reading; `PZEM_IDLE_POLL_MS 0` turns idle polling off). It is one short serial write; the answer is read in the normal link code. Not done while the installer's *Tes relay* or health pages are open.
+- **Freshness rule:** a reading counts only if the meter answered (`live`), the kiosk received it at most `PZEM_STALE_MS` (5 s) ago, and it is at most 25 kW. Otherwise it is ignored: nothing is recorded, no decision uses it, and the event simply has no power fields. For the instant reading in `cycle_started` up to `PZEM_START_STALE_MS` (15 s) is accepted.
+- **Machine API events** (`data` object, the backend stores it as jsonb):
+  - `cycle_started`: `{"program_id":"quick","minutes":45,"w":2.3,"ma":18,"wh":1204}` (instant reading; `w`, `ma`, `wh` absent when no recent reading)
+  - `cycle_done`: `{"minutes":45,"avg_w":412.7,"peak_w":2100.4,"end_w":3.1,"wh_used":309,"samples":2650,"run_s":2700}` (power fields absent when no sample was taken)
+  - `cycle_aborted`: same fields as `cycle_done`. The firmware has no code path that aborts a cycle today, so it is never sent yet; the formatter is ready.
+  - After a power cut the cycle resumes with fresh aggregates: `samples`, `wh_used`, `run_s` then cover only the time since the restart.
+  - `wh_used` is the difference of the meter's own counter (whole Wh), so short cycles are coarse.
+- **Serial log** (57600 baud), every 30 s per running machine:
+  `PWR wash w=123.4 ma=567 avg=110.2 peak=300.0 wh=12` = current power (W), current (mA), average and peak power since the start of the cycle (W), energy used so far (Wh, whole numbers). `PWR wash no-data` = no fresh reading (meter off, link down). `PWR dry ...` for the dryer.
+
+### End-of-cycle detection (PZEM_END_DETECT, default OFF)
+
+Washers have no fixed length; with `-DPZEM_END_DETECT=1` the kiosk ends the washer's cycle when the meter shows the machine stopped by itself: power under `PZEM_IDLE_W` (8.0 W) for `PZEM_IDLE_MIN` (3) minutes in a row, never before `PZEM_MIN_RUN_MIN` (10) minutes of run. It then finishes exactly like the timer (done state, `cycle_done`, relays off, buttons), except that only the power button is pressed (the machine has stopped, a play/pause press could start it again), and logs `PWR wash idle-end`. The program timer stays the hard upper limit; any stale or missing reading restarts the count, so a meter fault falls back to the timer silently. `-DPZEM_END_DETECT_DRYER=1` extends it to the dryer (dryers are timer based; off by default).
+
+**Do not enable it before the real currents are measured** with the `PWR` lines (idle, fill, wash, drain, spin, soak/wait phases). A washer may draw under 8 W for minutes between phases, and ending the cycle then would cut a paid wash short. Add the flags to `build_flags` in `platformio.ini` and adjust `PZEM_IDLE_W`, `PZEM_IDLE_MIN`, `PZEM_MIN_RUN_MIN` from the measurements.
+
 ## Serial debug keys (57600 baud)
 
 **Compiled out by default** (add `-DDEBUG_KEYS=1` to `build_flags` for bench work and remove it before a release); the production build ignores them (noise or a device on the UART must never be able to switch relays or skip the OTA gate). Because the serial port is shared with the relay link, a debug key is a **line starting with `#`** (type `#h` and press Enter; send a newline). Plain keys are ignored.

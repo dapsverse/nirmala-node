@@ -21,5 +21,11 @@ c++ -std=c++14 -Wall -Wextra \
 c++ -std=c++17 -Wall -Wextra -Wno-unused-parameter -DMAPI_TEST=1 -I esp32-kiosk/src tests/mapi_test.cpp -o "$mbin"
 "$mbin" | tail -3
 
+# 5. The power-meter figures of a cycle and the optional end-of-cycle decision (esp32-kiosk/src/pzem_cycle.h)
+pbin="$(mktemp -t pzem_test.XXXXXX)"
+trap 'rm -f "$bin" "$mbin" "$pbin"' EXIT
+c++ -std=c++14 -Wall -Wextra -I esp32-kiosk/src tests/pzem_test.cpp -o "$pbin"
+"$pbin" | tail -2
+
 # 3. The production firmware must stay free of demo code. (The dashboard's own demo mode, in ota-dashboard/, is a different thing and stays.)
 python3 tests/production_guard.py

@@ -29,7 +29,7 @@ namespace {
 struct Lock { Lock() { mp::lock(); } ~Lock() { mp::unlock(); } };
 
 struct Ack { char id[40]; uint8_t role; char status[10]; char reason[24]; char at[24]; uint8_t tries; uint32_t due; };
-struct Ev { char id[37]; uint32_t seq; char type[20]; char cmd[40]; char data[80]; char at[24]; uint8_t role; };
+struct Ev { char id[37]; uint32_t seq; char type[20]; char cmd[40]; char data[112]; char at[24]; uint8_t role; };
 
 // ---- state shared with the screens (guarded by Lock)
 struct Shared {
@@ -736,7 +736,7 @@ void doEvents(uint32_t now) {
     role = g.ev[0].role;
     for (int i = 0; i < g.nev && n < 10; i++) if (g.ev[i].role == role) batch[n++] = g.ev[i];
   }
-  static char body[1500];
+  static char body[1800];
   char sentAt[24];
   mapiIsoNow(sentAt);
   int o = snprintf(body, sizeof body, "{\"events\":[");
@@ -746,7 +746,7 @@ void doEvents(uint32_t now) {
     if (batch[i].cmd[0]) o += snprintf(body + o, sizeof body - (size_t)o, ",\"command_id\":\"%s\"", batch[i].cmd);
     if (batch[i].data[0]) o += snprintf(body + o, sizeof body - (size_t)o, ",\"data\":%s", batch[i].data);
     o += snprintf(body + o, sizeof body - (size_t)o, "}");
-    if (o > (int)sizeof body - 220) { n = i + 1; break; }
+    if (o > (int)sizeof body - 330) { n = i + 1; break; }
   }
   snprintf(body + o, sizeof body - (size_t)o, "]}");
   int st = call(role, "POST", MAPI_PREFIX "/events", body, NULL);

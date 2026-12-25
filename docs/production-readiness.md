@@ -41,6 +41,8 @@ Status: **fixed** = in the code and built/tested here; **open** = needs a decisi
 6. **Field soak test.** Run 72 h with a dummy load, pull the power during a cycle, unplug the controller during a cycle, and confirm: relays off within 3 s, cycle resumes with the right time, no stuck "paused" state.
 7. **Controller watchdog on hardware.** The restart works with the stock bootloader, but has only run on a simulated ATmega328P. A hang with interrupts disabled still ends in a chip reset, which the stock bootloader (ATmegaBOOT) never gets out of: relays off, machine out of service until the power is cycled. Optiboot removes that case (see [the controller README](../promini-relay/README.md#watchdog)).
 8. **Power meters.** The two PZEM-014/016 readings only appear on the installer's *Tes relay* page: nothing logs them, reports them or checks that a paid machine really draws power. Tested with an emulated meter, not yet with a real one.
+   - **Done on branch `feat/pzem-telemetry`:** the kiosk now logs the meters while a cycle runs (serial `PWR` lines, power fields in the cycle events, see [the kiosk README](../esp32-kiosk/README.md#power-telemetry-pzem)) and has an optional end-of-cycle detection, compiled out by default (`PZEM_END_DETECT`).
+   - **TODO, start verification (not implemented):** a paid machine that never draws power after its START must not stay silent. After the play button is pressed, if the meter shows no load (below `PZEM_IDLE_W`) for a while with a fresh reading, the kiosk should answer the command with ack `rejected` (or `fault`) and raise a `fault` event, so the backend can refund or alert the operator. Needs measured idle/run currents first, and a decision on what the customer sees.
 
 ## How the cycle/relay logic behaves now
 

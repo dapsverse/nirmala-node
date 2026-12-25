@@ -178,6 +178,7 @@ enum JobState : uint8_t { JS_FREE, JS_RUN, JS_DONE };      // JS_DONE = finished
 enum JobStep : uint8_t { ST_POWER, ST_GAP, ST_PLAY, ST_RUN };   // the machine's buttons: power on, wait, play, (the cycle runs), power off
 struct Job { JobState st; JobStep step; uint8_t opt; uint32_t stepAt, startMs, durMs, doneMs; char name[24]; char cmdId[40]; };   // name: kept so a new backend config never renames a running cycle; cmdId: the START command that began it
 static Job jobs[2];                                         // [0] wash, [1] dry
+#include "pzem_cycle.h"
 static bool anyJobRunning() { return jobs[0].st == JS_RUN || jobs[1].st == JS_RUN; }
 
 // ============================== SETTINGS (persisted in NVS) ==============================
@@ -503,6 +504,76 @@ static uint32_t jobElapsed(int k, uint32_t now) {
 static int jobRemainSec(int k, uint32_t now) { return (jobs[k].durMs - jobElapsed(k, now) + 999) / 1000; }
 static void jobsApplyRelays() { setRelays(jobs[0].st == JS_RUN, jobs[1].st == JS_RUN); }
 
+// ============================== power figures of a running cycle (pzem_cycle.h, pzem_config.h) ==============================
+static pzem::Agg pwrAgg[2];                // [0] wash, [1] dry: aggregates of the running cycle (a few bytes, no per-sample arrays)
+static pzem::Idle pwrIdle[2];
+static bool pwrEnd[2];                     // PZEM_END_DETECT: the machine stopped by itself (always false when the flag is 0)
+static uint32_t pwrLogAt[2], pwrPollAt;
+static uint8_t pwrPollNext;
+
+// A fresh, valid reading of machine k's meter, or false (link down, meter silent, old or absurd value).
+static bool pwrRead(int k, uint32_t now, uint32_t maxAgeMs, pzem::Sample *s) {
+  if (!(rl.up && rl.helloOk)) return false;
+  const RlMeter &m = rlMeters[k];
+  if (!pzem::fresh(m.live, m.atMs, m.deciwatts, now, maxAgeMs)) return false;
+  s->dw = m.deciwatts; s->ma = m.milliamps; s->wh = m.wattHours;
+  return true;
+}
+static void pwrAddStart(int k, char *d, size_t cap, uint32_t now) {   // cycle_started: {w, ma, wh} added to the event's data
+  pzem::Sample s;
+  char f[64];
+  if (pwrRead(k, now, PZEM_START_STALE_MS, &s) && pzem::startFrag(f, sizeof f, s)) pzem::appendFrag(d, cap, f);
+}
+static void pwrAddEnd(int k, char *d, size_t cap) {                   // cycle_done / cycle_aborted: {avg_w, peak_w, end_w, wh_used, samples, run_s}
+  char f[112];
+  uint32_t runS = (uint32_t)((millis() - pwrAgg[k].startMs) / 1000UL);
+  if (pzem::endFrag(f, sizeof f, pwrAgg[k], runS)) pzem::appendFrag(d, cap, f);
+}
+// Ask the meters: one question per PZEM_POLL_MS (the relay test page does the same every 600 ms), only for machines in use; slowly for idle ones.
+// rlMeterAsk() is one short serial write; the answer arrives in rlTick().
+static void pwrPoll(uint32_t now) {
+  if (!rl.helloOk || curScr == SC_RTEST || rlHealthBusy()) return;    // the installer pages do their own asking
+  bool run[2] = { jobs[0].st == JS_RUN, jobs[1].st == JS_RUN };
+  uint32_t every = (run[0] || run[1]) ? PZEM_POLL_MS : PZEM_IDLE_POLL_MS;
+  if (!every || (int32_t)(now - pwrPollAt) < 0) return;
+  pwrPollAt = now + every;
+  for (int i = 0; i < 2; i++) {
+    int k = (pwrPollNext + i) & 1;
+    if ((run[0] || run[1]) && !run[k]) continue;
+    pwrPollNext = (uint8_t)((k + 1) & 1);
+    rlMeterAsk((uint8_t)(k + 1));
+    return;
+  }
+}
+static void pwrTick(uint32_t now) {
+  pwrPoll(now);
+  for (int k = 0; k < 2; k++) {
+    bool running = jobs[k].st == JS_RUN && jobs[k].step == ST_RUN;
+    if (!running) { pwrAgg[k].active = false; pwrEnd[k] = false; pzem::idleReset(pwrIdle[k]); continue; }
+    if (!pwrAgg[k].active) { pzem::reset(pwrAgg[k], now); pzem::idleReset(pwrIdle[k]); pwrLogAt[k] = now + PZEM_LOG_MS; }
+    pzem::Sample s = {};
+    bool ok = pwrRead(k, now, PZEM_STALE_MS, &s);
+    if (ok) pzem::add(pwrAgg[k], s, rlMeters[k].atMs);
+#if PZEM_END_DETECT
+    bool allowed = k == 0 || PZEM_END_DETECT_DRYER;
+    if (allowed && !pwrEnd[k] && pzem::endDecision(pwrIdle[k], ok, s.dw, (uint32_t)jobElapsed(k, now), now, pzem::idleDwDefault(), PZEM_IDLE_MIN * 60000UL, PZEM_MIN_RUN_MIN * 60000UL)) {
+      pwrEnd[k] = true;
+      Serial.printf("PWR %s idle-end\n", k ? "dry" : "wash");
+    }
+#endif
+    if ((int32_t)(now - pwrLogAt[k]) >= 0) {
+      pwrLogAt[k] = now + PZEM_LOG_MS;
+      const pzem::Agg &a = pwrAgg[k];
+      if (ok && a.n) {
+        char w[16], avg[16], pk[16];
+        pzem::fmtDw(w, sizeof w, s.dw); pzem::fmtDw(avg, sizeof avg, pzem::avgDw(a)); pzem::fmtDw(pk, sizeof pk, a.peakDw);
+        Serial.printf("PWR %s w=%s ma=%lu avg=%s peak=%s wh=%lu\n", k ? "dry" : "wash", w, (unsigned long)s.ma, avg, pk, (unsigned long)a.whAcc);
+      } else Serial.printf("PWR %s no-data\n", k ? "dry" : "wash");
+    }
+  }
+}
+
+
 // ---- the machines' buttons ------------------------------------------------------------------------------------------
 // Each machine has two buttons, wired to two relays that are only ever PRESSED for one second (the channels are named just below). A cycle is: press power, wait, press play,
 // (the machine runs for the program's minutes), then press play/pause (it pauses), wait, press power. The machine's own program is 45 minutes, so a shorter one
@@ -801,9 +872,10 @@ static bool backendCommand(const MapiCmd &c, uint32_t now) {
   jobBegin(k, name, minutes, c.id);
   seenAdd(c.id);
   mapiAck(k, c.id, "started", NULL);
-  char d[96];
+  char d[112];
   if (safeToken(c.programId)) snprintf(d, sizeof d, "{\"program_id\":\"%s\",\"minutes\":%lu}", c.programId, (unsigned long)minutes);
   else snprintf(d, sizeof d, "{\"minutes\":%lu}", (unsigned long)minutes);
+  pwrAddStart(k, d, sizeof d, now);                       // the meter's instant reading, when there is a recent one
   mapiEvent(k, "cycle_started", c.id, d);
   return true;
 }
@@ -816,9 +888,17 @@ static void backendPump(uint32_t now) {
 }
 static void backendJobDone(int k) {                          // the cycle ran its time: tell the backend (the commands's answer, then the event)
   if (jobs[k].cmdId[0]) mapiAck(k, jobs[k].cmdId, "done", NULL);
-  char d[40];
+  char d[112];
   snprintf(d, sizeof d, "{\"minutes\":%lu}", (unsigned long)(jobs[k].durMs / 60000UL));
+  pwrAddEnd(k, d, sizeof d);
   mapiEvent(k, "cycle_done", jobs[k].cmdId, d);
+}
+// A cycle that ends without finishing (no code path does this today; kept ready, with the power figures, for the day one exists).
+__attribute__((unused)) static void backendJobAborted(int k) {
+  char d[112];
+  snprintf(d, sizeof d, "{\"minutes\":%lu}", (unsigned long)(jobs[k].durMs / 60000UL));
+  pwrAddEnd(k, d, sizeof d);
+  mapiEvent(k, "cycle_aborted", jobs[k].cmdId, d);
 }
 static void backendBoot() {                                  // cycles that go on after a restart
   for (int k = 0; k < 2; k++) if (jobs[k].st == JS_RUN) mapiEvent(k, "power_restored", jobs[k].cmdId, NULL);
@@ -828,6 +908,7 @@ static void backendBoot() {                                  // cycles that go o
 // Runs from the 100 ms app timer, before any screen logic, so cycle timing never depends on the UI.
 static void jobsTick(uint32_t now) {
   static uint32_t lastSave = 0;
+  pwrTick(now);                                             // power figures of the running cycles (never blocks, never changes a cycle unless PZEM_END_DETECT)
   for (int k = 0; k < 2; k++) {
     if (jobs[k].st == JS_RUN && jobs[k].step != ST_RUN) {   // starting: the clock waits until the play button is pressed
       jobs[k].startMs = now;
@@ -839,10 +920,11 @@ static void jobsTick(uint32_t now) {
         if (pulseTry(btnPlay(k), now)) { jobs[k].step = ST_RUN; jobs[k].startMs = now; jobSave(k, now); Serial.printf("JOB %s running\n", k ? "dry" : "wash"); }
       }
     }
-    if (jobs[k].st == JS_RUN && jobs[k].step == ST_RUN && jobElapsed(k, now) >= jobs[k].durMs) {
+    if (jobs[k].st == JS_RUN && jobs[k].step == ST_RUN && (jobElapsed(k, now) >= jobs[k].durMs || pwrEnd[k])) {
       jobs[k].st = JS_DONE;
       jobs[k].doneMs = now;
-      offStage[k] = jobs[k].durMs < PAUSE_BELOW_MS ? OFF_PAUSE : OFF_POWER;   // saved first: after a restart the buttons are still pressed, never forgotten
+      // a machine that stopped by itself (pwrEnd) is only powered off: a press on play/pause could start it again
+      offStage[k] = (jobs[k].durMs < PAUSE_BELOW_MS && !pwrEnd[k]) ? OFF_PAUSE : OFF_POWER;   // saved first: after a restart the buttons are still pressed, never forgotten
       offGapAt[k] = 0;
       offFlagSave(k);
 #if !KIOSK_DEMO
@@ -852,6 +934,7 @@ static void jobsTick(uint32_t now) {
       jobsApplyRelays();
       ledFlash(LC_GREEN, 5);
       Serial.printf("JOB %s finished\n", k ? "dry" : "wash");
+      pwrEnd[k] = false;
     } else if (jobs[k].st == JS_DONE && now - jobs[k].doneMs > 1800000UL) {
       jobs[k].st = JS_FREE;                                 // nobody collected: free the slot after 30 min
     }
