@@ -15,6 +15,7 @@ ESP32 kiosk (`esp32-kiosk/`), relay controller (`promini-relay/`), web flasher (
 - Kiosk 1.11.1: a washer cycle ends only on the A2 sensor, no longer on the timer (dryer unchanged). A dead sensor leaves the cycle running until it is reset.
 - Kiosk 1.11.2: the washer has no duration anywhere (no countdown, no minutes); dashboard and backend have no washer cap or duration fields.
 - Kiosk 1.11.3: the washer counts as finished only after A2 is off for 90 s (it can go dark briefly mid-wash), and no power press follows.
+- Relays (kiosk 1.11.6): washer power=1, play=3; dryer power=4, play=2.
 - Open: the CA bundle is unchanged. Kiosks already set to the `vercel.app` URL must have it changed (web form or "Send settings only").
 
 ## Tests
