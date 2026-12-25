@@ -991,7 +991,9 @@ static void jobsTick(uint32_t now) {
       jobPause[k] = jpause::State();
       pauseSave(k);
     }
-    if (jobPausable(k) && !jobPause[k].paused && (jobElapsed(k, now) >= jobs[k].durMs || pwrEnd[k])) {
+    // The washer ends only when its sensor on A2 says it stopped (owner's choice: its program time is not a limit). The dryer has no sensor.
+    bool timeUp = (KIOSK_DEMO || k != 0) && jobElapsed(k, now) >= jobs[k].durMs;
+    if (jobPausable(k) && !jobPause[k].paused && (timeUp || pwrEnd[k])) {
       jobs[k].st = JS_DONE;
       jobs[k].doneMs = now;
       // a machine that stopped by itself (pwrEnd) is only powered off: a press on play/pause could start it again
