@@ -105,15 +105,6 @@ static bool httpBegin(HTTPClient &http, WiFiClientSecure &sc, WiFiClient &pc, co
   return true;
 }
 
-// ---------------------------------------------------------------- time
-bool otaInWindow() {
-  time_t t = time(nullptr);
-  if (t < 1700000000) return false;            // clock not synced yet
-  struct tm tmv;
-  localtime_r(&t, &tmv);
-  return tmv.tm_hour >= OTA_WINDOW_START && tmv.tm_hour < OTA_WINDOW_END;
-}
-
 // ---------------------------------------------------------------- check task
 static void checkTask(void *) {
   ota.state = OTA_CHECKING;

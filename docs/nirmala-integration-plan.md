@@ -50,7 +50,7 @@ The kiosk today is a **polished UI with solid machine-safety logic and, since ki
 | States | idle/running + OTA/health screens | `idle`, `awaiting_payment`, `running`, `error`, `locked`; `LOCK/UNLOCK/STOP/REBOOT/ROTATE_SECRET` |
 | Member / OTP / coupons | **Removed in kiosk 1.5.0**: every customer is a guest | **Not in v1 kiosk** (guide §11, Open Question 7) |
 | Screen | ST7796, **320x480 portrait** | Guide assumes **768x450** (Open Question 12, listed as an assumption) |
-| OTA | `manifest.json`, HTTPS + CA bundle, SHA-256, install window 01:00-05:00, idle gate, rollback guard, per-node targeting; **unsigned** | `GET /firmware/latest?current=`, idle only, SHA-256 before switching slot, rollback; signing / staged rollout / hosting are "TBD" |
+| OTA | `manifest.json`, HTTPS + CA bundle, SHA-256, idle gate (any hour from 1.8.4; 01:00-05:00 before), rollback guard, per-node targeting; **unsigned** | `GET /firmware/latest?current=`, idle only, SHA-256 before switching slot, rollback; signing / staged rollout / hosting are "TBD" |
 
 Already aligned (keep): relay failsafe (the controller drops relays after 3 s), relay `ttl` keep-alive, cycle resume after power loss, task watchdog, NTP time, OTA only when idle, SHA-256 + rollback, "Bayar QRIS" disabled while the relay controller does not answer, `DEBUG_KEYS` compiled out.
 

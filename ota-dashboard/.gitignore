@@ -7,3 +7,5 @@ next-env.d.ts
 # copied from node_modules by scripts/prepare-flasher.mjs every time Next starts
 /public/flasher/vendor/
 /public/fonts/
+# written by the same script from NEXT_PUBLIC_API_URL (the address the flasher fills in for the update field)
+/public/flasher/defaults.json

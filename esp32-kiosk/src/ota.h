@@ -19,8 +19,6 @@
 #define OTA_FIRST_CHECK_MS  (120UL * 1000UL)
 #define OTA_BEAT_MS         (5UL * 60UL * 1000UL)    // fleet heartbeat period (self-hosted server only)
 #define OTA_FIRST_BEAT_MS   (30UL * 1000UL)
-#define OTA_WINDOW_START    1     // install window, local hour [start, end)
-#define OTA_WINDOW_END      5
 #define OTA_TZ_SECONDS      (7 * 3600)   // WIB
 
 enum OtaState : uint8_t { OTA_DISABLED, OTA_IDLE, OTA_CHECKING, OTA_AVAILABLE, OTA_DOWNLOADING, OTA_VERIFYING, OTA_ERROR };
@@ -55,6 +53,5 @@ bool otaNetBusy();                                // a check, a download or a fl
 void otaInstall();                                // start download+flash task
 void otaAck();                                    // error acknowledged -> back to idle
 void otaForceCheck();                             // bench/debug: check now
-bool otaInWindow();                               // time synced and inside the install window
 void otaStatusText(char *out, size_t n);
 bool otaLastUpdate(uint32_t *epoch, char *ver, size_t n);   // last successful OTA install (UTC epoch + version)

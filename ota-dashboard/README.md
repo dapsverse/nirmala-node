@@ -92,7 +92,7 @@ They are regenerated with [`tools/dashboard-shots/run.sh`](../tools/dashboard-sh
 
 Either build it in the **Device** tab under *Advanced* (set `FW_VERSION` in `version.h`, **Build firmware**, **Add to releases**), or upload a file in **Releases**:
 `python3 tools/release.py 1.3.0` (or `pio run -d esp32-kiosk`) writes `dist/firmware.bin`; the browser checks it (size, ESP32 header, checksum, embedded OTA client and version) and the server checks again.
-Then open **Nodes**, tick the kiosks that should get it, pick the release and **Send to selected**. Each of them installs it on its own during the night window (01:00-05:00 WIB) when idle, and the node row turns to "installed" when its heartbeat reports the new version.
+Then open **Nodes**, tick the kiosks that should get it, pick the release and **Send to selected**. Each of them installs it on its own when idle (kiosks on 1.8.4 or newer at any hour, older ones only 01:00-05:00 WIB), and the node row turns to "installed" when its heartbeat reports the new version.
 
 Nodes need firmware **1.3.0 or newer** (device ID + heartbeat). Flash it once over USB; older kiosks are not listed and cannot be targeted.
 

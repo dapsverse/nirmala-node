@@ -420,6 +420,18 @@ enable();
 paintVariant();
 readForm();
 
+// The update address of this site's own server (defaults.json is written at build time). It is only put in an empty field.
+fetch('/flasher/defaults.json', { cache: 'no-store' })
+  .then((response) => (response.ok ? response.json() : {}))
+  .then(({ otaurl }) => {
+    const field = form.elements.otaurl;
+    if (typeof otaurl !== 'string' || !otaurl || field.value) return;
+    field.value = otaurl;
+    $('#ota-default').hidden = false;
+    readForm();
+  })
+  .catch(() => {});                                                  // no defaults: the field stays empty
+
 // The language was switched (top bar): say everything again in the new one.
 onLang(() => {
   describeBoard();

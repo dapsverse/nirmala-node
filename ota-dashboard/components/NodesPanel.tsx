@@ -74,8 +74,8 @@ export function NodesPanel(props: {
     if (!ids.length) return;
     const names = ids.map((id) => nodeName(nodes.find((n) => n.deviceId === id)!)).join(", ");
     const q = rel
-      ? t(`Send v${rel.version} to ${ids.length} selected node${ids.length > 1 ? "s" : ""} (${names}) only?\n\nEach node installs it by itself at night (01:00–05:00 WIB) when idle. Other nodes are not affected.`,
-        `Kirim v${rel.version} hanya ke ${ids.length} node terpilih (${names})?\n\nSetiap node memasangnya sendiri pada malam hari (01.00–05.00 WIB) saat menganggur. Node lain tidak terpengaruh.`)
+      ? t(`Send v${rel.version} to ${ids.length} selected node${ids.length > 1 ? "s" : ""} (${names}) only?\n\nEach node installs it by itself when idle (firmware older than 1.8.4 only between 01:00 and 05:00 WIB). Other nodes are not affected.`,
+        `Kirim v${rel.version} hanya ke ${ids.length} node terpilih (${names})?\n\nSetiap node memasangnya sendiri saat menganggur (firmware di bawah 1.8.4 hanya pukul 01.00–05.00 WIB). Node lain tidak terpengaruh.`)
       : t(`Cancel the pending update on ${ids.length} node${ids.length > 1 ? "s" : ""} (${names})?`, `Batalkan pembaruan yang tertunda di ${ids.length} node (${names})?`);
     if (!window.confirm(q)) return;
     setBusy(true);

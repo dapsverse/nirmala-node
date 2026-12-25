@@ -505,18 +505,24 @@ static void jobsApplyRelays() { setRelays(jobs[0].st == JS_RUN, jobs[1].st == JS
 
 // ---- the machines' buttons ------------------------------------------------------------------------------------------
 // Each machine has two buttons, wired to two relays that are only ever PRESSED for one second (the channels are named just below). A cycle is: press power, wait, press play,
-// (the machine runs for the program's minutes), press power again. The controller switches each relay off by itself
-// after its 1 s ttl, so a hung kiosk can never leave a button held down.
+// (the machine runs for the program's minutes), then press play/pause (it pauses), wait, press power. The machine's own program is 45 minutes, so a shorter one
+// is cut off by the kiosk: a person would pause it before switching it off, and so does the kiosk. A program of PAUSE_BELOW_MS or more may already have been
+// finished by the machine itself, and a play/pause press then could start it again, so it ends with the power press only. The controller switches each
+// relay off by itself after its 1 s ttl, so a hung kiosk can never leave a button held down.
 #define PULSE_S             1          // how long a button is held (the controller's ttl, in seconds)
 #define PULSE_GUARD_MS      1400UL     // the next press starts this long after the last one began
 #define POWER_TO_PLAY_MS    3000UL     // from the power press to the play press: the machine wakes up
+#define PAUSE_TO_POWER_MS   3000UL     // from the pause press to the power press at the end
+#define PAUSE_BELOW_MS      (43UL * 60000UL)   // shorter programs end with a pause press first (the machine's own program is 45 minutes)
 // Which relay channel (1-4) of the controller is wired to which button, per machine (0 = washer, 1 = dryer). The controller knows nothing of
 // this: it only closes the channels the kiosk names for the seconds the kiosk names. Change the wiring here, not in the controller.
 static const uint8_t BTN_POWER_CH[2] = { 3, 4 };
 static const uint8_t BTN_PLAY_CH[2]  = { 1, 2 };
 static inline uint8_t btnPower(int k) { return (uint8_t)(1u << (BTN_POWER_CH[k] - 1)); }
 static inline uint8_t btnPlay(int k)  { return (uint8_t)(1u << (BTN_PLAY_CH[k] - 1)); }
-static bool offPending[2];             // the machine ran its time: its power button still has to be pressed
+enum : uint8_t { OFF_NONE = 0, OFF_POWER = 1, OFF_PAUSE = 2 };   // OFF_POWER = 1 is what older firmware saved as "true"
+static uint8_t offStage[2];            // the machine ran its time: OFF_PAUSE = its play/pause button, then its power button, still have to be pressed; OFF_POWER = only the power button
+static uint32_t offGapAt[2];           // the power press waits for this time after the pause press (0 = no wait)
 static uint32_t pulseBusyUntil = 0;    // one press at a time on the serial line
 
 #if KIOSK_DEMO
@@ -540,13 +546,13 @@ static void offFlagSave(int k) {
   Preferences p;
   if (!p.begin("jobs", false)) return;
   char key[3] = { 'o', (char)('0' + k), 0 };
-  if (p.getBool(key, false) != offPending[k]) p.putBool(key, offPending[k]);
+  if (p.getUChar(key, 0) != offStage[k]) p.putUChar(key, offStage[k]);
   p.end();
 }
 static void offFlagLoad() {
   Preferences p;
   if (!p.begin("jobs", true)) return;
-  for (int k = 0; k < 2; k++) { char key[3] = { 'o', (char)('0' + k), 0 }; offPending[k] = p.getBool(key, false); }
+  for (int k = 0; k < 2; k++) { char key[3] = { 'o', (char)('0' + k), 0 }; uint8_t v = p.getUChar(key, 0); offStage[k] = v <= OFF_PAUSE ? v : OFF_NONE; }
   p.end();
 }
 
@@ -836,7 +842,8 @@ static void jobsTick(uint32_t now) {
     if (jobs[k].st == JS_RUN && jobs[k].step == ST_RUN && jobElapsed(k, now) >= jobs[k].durMs) {
       jobs[k].st = JS_DONE;
       jobs[k].doneMs = now;
-      offPending[k] = true;                                 // saved first: after a restart the power button is still pressed, never pressed twice
+      offStage[k] = jobs[k].durMs < PAUSE_BELOW_MS ? OFF_PAUSE : OFF_POWER;   // saved first: after a restart the buttons are still pressed, never forgotten
+      offGapAt[k] = 0;
       offFlagSave(k);
 #if !KIOSK_DEMO
       backendJobDone(k);
@@ -848,7 +855,13 @@ static void jobsTick(uint32_t now) {
     } else if (jobs[k].st == JS_DONE && now - jobs[k].doneMs > 1800000UL) {
       jobs[k].st = JS_FREE;                                 // nobody collected: free the slot after 30 min
     }
-    if (offPending[k] && jobs[k].st != JS_RUN && pulseTry(btnPower(k), now)) { offPending[k] = false; offFlagSave(k); Serial.printf("JOB %s powered off\n", k ? "dry" : "wash"); }
+    if (offStage[k] != OFF_NONE && jobs[k].st != JS_RUN) {
+      if (offStage[k] == OFF_PAUSE) {
+        if (pulseTry(btnPlay(k), now)) { offStage[k] = OFF_POWER; offGapAt[k] = (now + PAUSE_TO_POWER_MS) | 1; offFlagSave(k); Serial.printf("JOB %s paused\n", k ? "dry" : "wash"); }
+      } else if ((!offGapAt[k] || (int32_t)(now - offGapAt[k]) >= 0) && pulseTry(btnPower(k), now)) {
+        offStage[k] = OFF_NONE; offFlagSave(k); Serial.printf("JOB %s powered off\n", k ? "dry" : "wash");
+      }
+    }
   }
   if (now - lastSave > 60000UL) { lastSave = now; for (int k = 0; k < 2; k++) if (jobs[k].st == JS_RUN && jobs[k].step == ST_RUN) jobSave(k, now); }
 }
@@ -3106,12 +3119,12 @@ static lv_obj_t *buildOta() {
   return s;
 }
 
-// install gate: idle screen (checked by the caller), nobody touched the kiosk for 5 min, inside the night window, enough heap
+// install gate: idle screen (checked by the caller), no cycle running, nobody touched the kiosk for 5 min, enough heap. Any time of day:
+// an update is only ever installed on a kiosk an admin assigned it to.
 static bool otaGate(uint32_t now) {
   if (anyJobRunning()) return false;   // never reboot in the middle of a paid cycle (also when forced)
   if (otaForceInstall) return true;
   if (now - lastActMs < 300000UL) return false;
-  if (!otaInWindow()) return false;
   if (ESP.getMaxAllocHeap() >= 60000) return true;      // room for the download's TLS session
   otaMakeRoom();                                        // not yet: the Machine API connection lets go of its memory (it comes back after the update check)
   static uint32_t said = 0;

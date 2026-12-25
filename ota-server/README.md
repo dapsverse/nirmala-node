@@ -102,7 +102,7 @@ curl -sI https://<tunnel-host>/ota/firmware.bin | grep -i content-length
 ## Things to know
 
 - **Kiosks never downgrade** (`ota.cpp` installs only a version greater than its own). To roll back a bad release, rebuild the old code with a *higher* version number and publish that. Publishing an older release only helps kiosks that are still below it.
-- Kiosks install only when idle, at night (01:00-05:00 WIB), so a new release reaches them gradually, not instantly.
+- Kiosks install only when idle (first page, untouched for 5 minutes, no cycle running), and only the kiosks you assigned. Firmware 1.8.4 and newer install at any hour; older ones only between 01:00 and 05:00 WIB. A new release therefore reaches a kiosk within about 6 hours (its check interval) plus the idle wait, not instantly.
 - Nodes are identified by the MAC the firmware reports. The server cannot authenticate a kiosk (there is no per-device secret yet), so a hostile client that knows a device ID could pose as that node or register fake ones (capped at 1000). It cannot read anything but the firmware that was assigned to that ID, and the firmware is not secret. Add a per-device token before exposing this beyond a trusted fleet.
 - Old firmware (< 1.3.0) cannot be targeted: it sends no device ID. Flash 1.3.0 once over USB; after that every update is managed here.
 - Firmware is **not signed**. SHA-256 protects against corruption, not against someone who controls this server or its admin password. Keep `.env` private; add ECDSA signing before large-scale field use (already listed as an open item in `esp32-kiosk/README.md`).

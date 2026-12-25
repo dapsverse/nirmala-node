@@ -26,7 +26,7 @@ RelayLink rl;
 RlHealth rh;
 
 void otaBoot() {} void otaHealthTick(uint32_t) {} void otaConfigure(const char *) {} void otaTick(uint32_t, bool, bool) {}
-void otaMakeRoom() {} bool otaUpdateReady() { return false; } void otaInstall() {} void otaAck() {} void otaForceCheck() {} bool otaInWindow() { return false; }
+void otaMakeRoom() {} bool otaUpdateReady() { return false; } void otaInstall() {} void otaAck() {} void otaForceCheck() {}
 void otaStatusText(char *o, size_t n) { strlcpy(o, "terbaru", n); }
 bool otaLastUpdate(uint32_t *e, char *v, size_t n) { *e = 1794000000UL; strlcpy(v, "1.1.0", n); return true; }
 void rlBegin(const char *, const char *) {} void rlTick(uint32_t) {} void rlSetDebugHandler(void (*)(char)) {} void rlSetConfigHandler(void (*)(const char *)) {} void rlSendJson(const char *) {}
@@ -241,11 +241,26 @@ static int runTests() {
   svc = 1; jobStart(1, 0); ctl(7000);
   check("the dryer: power (relay 4), then play (relay 2)", g_press == "42" && jobs[1].step == ST_RUN);
   g_press.clear();
-  jobs[0].startMs = g_ms - dur; ctl(3000);
-  check("the wash ends: its power button (relay 3) is pressed, the dryer keeps running", jobs[0].st == JS_DONE && jobs[1].st == JS_RUN && g_press == "3" && !offPending[0]);
-  g_press.clear(); jobs[1].startMs = g_ms - jobs[1].durMs; ctl(3000);
-  check("the dryer ends: relay 4, nothing else", jobs[1].st == JS_DONE && g_press == "4" && g_cmdOn == 0);
-  { Preferences q; q.begin("jobs", true); check("the pending power-off press is not left over", !q.getBool("o0", true) && !q.getBool("o1", true)); }
+  jobs[0].durMs = 45UL * 60000; jobs[0].startMs = g_ms - jobs[0].durMs; ctl(3000);
+  check("a 45-minute wash (the machine may have stopped by itself) ends with its power button only (relay 3), the dryer keeps running",
+        jobs[0].st == JS_DONE && jobs[1].st == JS_RUN && g_press == "3" && offStage[0] == OFF_NONE);
+  g_press.clear(); jobs[1].durMs = 30UL * 60000; jobs[1].startMs = g_ms - jobs[1].durMs; ctl(1500);
+  check("a 30-minute dry ends with its play/pause button first (relay 2)", jobs[1].st == JS_DONE && g_press == "2" && offStage[1] == OFF_POWER && g_cmdOn == 0);
+  { Preferences q; q.begin("jobs", true); check("and the power press still to come is saved", q.getUChar("o1", 0) == OFF_POWER); }
+  ctl(1000);
+  check("the power button waits for the 3 seconds after the pause", g_press == "2");
+  ctl(2500);
+  check("then the power button (relay 4) is pressed, nothing else", g_press == "24" && offStage[1] == OFF_NONE && g_cmdOn == 0);
+  { Preferences q; q.begin("jobs", true); check("the pending end presses are not left over", q.getUChar("o0", 9) == 0 && q.getUChar("o1", 9) == 0); }
+  // the controller is away when a short program ends: nothing is pressed, the presses wait, and they are saved
+  g_press.clear(); jobs[0].st = JS_FREE; svc = 0; jobStart(0, 0); jobs[0].durMs = 30UL * 60000; ctl(7000);
+  check("a 30-minute wash starts with relay 3 then 1", g_press == "31" && jobs[0].durMs == 30UL * 60000);
+  g_press.clear(); rl.up = false; jobs[0].startMs = g_ms - jobs[0].durMs; ctl(4000);
+  check("the controller is away at the end: no button is pressed yet", jobs[0].st == JS_DONE && g_press.empty() && offStage[0] == OFF_PAUSE);
+  offStage[0] = OFF_NONE; offFlagLoad();
+  check("a restart does not forget them", offStage[0] == OFF_PAUSE);
+  rl.up = true; ctl(6000);
+  check("when it returns: play/pause (relay 1), then power (relay 3)", g_press == "13" && offStage[0] == OFF_NONE);
   { Preferences p; p.begin("jobs", true); check("nothing left to resume", p.getString("j0", "x") == "" && p.getString("j1", "x") == ""); }
 #if KIOSK_DEMO
   // what only the presentation firmware does: the quick timer, the member question, the sample payment, no updates

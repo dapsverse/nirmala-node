@@ -67,7 +67,7 @@ export function OverviewPanel({ status, nodes, onOpenNodes }: { status: Status; 
             <p className="alert warn">{t(<>Kiosks only accept <b>https://</b>. Open the dashboard through the tunnel URL, or set PUBLIC_URL on the server.</>, <>Kios hanya menerima <b>https://</b>. Buka dashboard lewat URL tunnel, atau isi PUBLIC_URL di server.</>)}</p>
           )}
           <p className="muted small">
-            {t("Kiosks send a heartbeat every 5 minutes and check for updates about 2 minutes after boot and every 6 hours. An update is installed only on the nodes you assign it to, when idle during the night window (01:00–05:00 WIB).", "Kios mengirim heartbeat setiap 5 menit dan mengecek pembaruan sekitar 2 menit setelah menyala dan setiap 6 jam. Pembaruan hanya dipasang di node yang Anda tetapkan, saat menganggur pada jendela malam (01.00–05.00 WIB).")}
+            {t("Kiosks send a heartbeat every 5 minutes and check for updates about 2 minutes after boot and every 6 hours. An update is installed only on the nodes you assign it to, when idle (firmware older than 1.8.4 only between 01:00 and 05:00 WIB).", "Kios mengirim heartbeat setiap 5 menit dan mengecek pembaruan sekitar 2 menit setelah menyala dan setiap 6 jam. Pembaruan hanya dipasang di node yang Anda tetapkan, saat menganggur (firmware di bawah 1.8.4 hanya pukul 01.00–05.00 WIB).")}
           </p>
         </div>
       </div>
