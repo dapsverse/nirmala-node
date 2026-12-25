@@ -998,8 +998,9 @@ static void jobsTick(uint32_t now) {
     if (jobPausable(k) && !jobPause[k].paused && (timeUp || pwrEnd[k])) {
       jobs[k].st = JS_DONE;
       jobs[k].doneMs = now;
-      // a machine that stopped by itself (pwrEnd) is only powered off: a press on play/pause could start it again
-      offStage[k] = (jobs[k].durMs < PAUSE_BELOW_MS && !pwrEnd[k]) ? OFF_PAUSE : OFF_POWER;   // saved first: after a restart the buttons are still pressed, never forgotten
+      // a machine that stopped by itself (pwrEnd) is only powered off: a press on play/pause could start it again.
+      // The washer that its sensor saw stop is already off: the power button toggles, so a press would switch it on again.
+      offStage[k] = (k == 0 && pwrEnd[0]) ? OFF_NONE : (jobs[k].durMs < PAUSE_BELOW_MS && !pwrEnd[k]) ? OFF_PAUSE : OFF_POWER;   // saved first: after a restart the buttons are still pressed, never forgotten
       offGapAt[k] = 0;
       offFlagSave(k);
 #if !KIOSK_DEMO
