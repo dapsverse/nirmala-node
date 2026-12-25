@@ -330,6 +330,25 @@
           <p class="status" id="test-status" aria-live="polite"></p>
         </section>
       </article>
+      <article class="card board logs" aria-labelledby="logs-title">
+        <header>
+          <div>
+            <p class="eyebrow"><span lang="id">Alat</span><span lang="en">Tool</span></p>
+            <h2 id="logs-title"><span lang="id">Log serial kios</span><span lang="en">Kiosk serial log</span></h2>
+            <p class="sub"><span lang="id">Membaca log aplikasi kios. Kios menulis di <b>57600 baud</b>; jendela Logs bawaan pemasang memakai 115200, jadi log tampil sebagai karakter acak.</span><span lang="en">Reads the kiosk's application log. The kiosk writes at <b>57600 baud</b>; the installer's own Logs window uses 115200, so the log shows up as garbage there.</span></p>
+          </div>
+        </header>
+        <div class="row logs-bar">
+          <label><span lang="id">Kecepatan</span><span lang="en">Speed</span> <select id="log-baud"><option value="57600" selected>57600 (kios)</option><option value="115200">115200 (bootloader)</option></select></label>
+          <button class="btn primary" id="log-connect" type="button"><span lang="id">Hubungkan</span><span lang="en">Connect</span></button>
+          <button class="btn" id="log-reset" type="button" disabled><span lang="id">Reset kios</span><span lang="en">Reset kiosk</span></button>
+          <button class="btn" id="log-clear" type="button"><span lang="id">Bersihkan</span><span lang="en">Clear</span></button>
+          <button class="btn" id="log-download" type="button"><span lang="id">Unduh</span><span lang="en">Download</span></button>
+        </div>
+        <pre class="logview" id="log-view" tabindex="0" aria-live="off"></pre>
+        <p class="hint"><span lang="id">Tutup jendela pemasang dan tester relay dulu: satu port hanya bisa dipakai satu alat. Setelah restart, cari baris sebelum <code>rst:</code> (mis. <code>MEM:</code>, <code>API:</code>, <code>Guru Meditation</code>).</span><span lang="en">Close the installer and relay tester first: a port can be used by one tool only. After a restart, look at the lines before <code>rst:</code> (e.g. <code>MEM:</code>, <code>API:</code>, <code>Guru Meditation</code>).</span></p>
+        <p class="status" id="log-status" aria-live="polite"></p>
+      </article>
     </div>
   </main>
 
