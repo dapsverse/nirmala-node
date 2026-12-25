@@ -1,7 +1,7 @@
 {
-  "kiosk": "1.11.3",
+  "kiosk": "1.11.4",
   "relay": "0.5.1",
-  "sources": "5bc2c7a73083efb7ca94be226c1f29e37a0f8b40a9d982f00a3a99983da43152",
-  "built": "2026-12-25T18:06:28Z",
+  "sources": "1fb6705acf5a8e4856baa48b03aadd2d0c8b61593df1ba81878f35a2efb7fe48",
+  "built": "2026-12-25T18:08:03Z",
   "repo": "dapsverse/nirmala-node"
 }
