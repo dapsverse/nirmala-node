@@ -7,7 +7,7 @@ The kiosk must be on firmware 1.8.1 or newer (older ones cannot make room in mem
 
 The address is `https://<your tunnel host>/ota/manifest.json` and never changes. Three ways to put it on a kiosk:
 
-1. **The web flasher.** It fills the field "Update (OTA) manifest URL" (under *More options*) by itself with `https://nirmala-node-flasher.vercel.app/fw/manifest.json` (static files of the flasher's Vercel project, see [Static release](#static-release-vercel-no-server) below), so a kiosk flashed from the site has it at once. The value is `DEFAULT_OTA_URL` in `ota-dashboard/scripts/prepare-flasher.mjs` (`public/flasher/defaults.json`, not committed). Clear the field to leave a kiosk without updates.
+1. **The web flasher.** It fills the field "Update (OTA) manifest URL" (under *More options*) by itself with `https://fw.backend-nirmalah.web.id/fw/manifest.json` (static files of the flasher's Vercel project, see [Static release](#static-release-vercel-no-server) below), so a kiosk flashed from the site has it at once. The value is `DEFAULT_OTA_URL` in `ota-dashboard/scripts/prepare-flasher.mjs` (`public/flasher/defaults.json`, not committed). Clear the field to leave a kiosk without updates.
 2. **The kiosk's web form.** Settings, "Form web (buka dari PC)", open the address on a phone or PC on the same Wi-Fi, fill "URL manifest OTA (HTTPS)", press *Simpan*.
 3. **USB**: the flasher's *Send settings only*.
 
@@ -63,7 +63,7 @@ The serial keys `o` (ask now) and `O` (skip the 5 minutes) exist only in a firmw
 ## Static release (Vercel, no server)
 
 An alternative to the self-hosted server: two static files in the flasher's Vercel project, `/fw/manifest.json` and `/fw/firmware.bin`. The kiosk polls
-`https://nirmala-node-flasher.vercel.app/fw/manifest.json` (HTTPS, `firmware.bin` is always taken from the same folder, the address must NOT end in `/ota/manifest.json`).
+`https://fw.backend-nirmalah.web.id/fw/manifest.json` (HTTPS, `firmware.bin` is always taken from the same folder, the address must NOT end in `/ota/manifest.json`). Keep it on the custom domain: `*.vercel.app` chains to `GlobalSign Root CA`, which is not in the firmware's CA bundle, so the kiosk refuses the certificate. The DNS record must be "DNS only" in Cloudflare.
 There is no per-kiosk targeting: every kiosk that polls and is idle takes a newer version. So the files are published **by hand, after approval**.
 
 1. `python3 tools/build_ota.py` (optionally `--min-version 1.8.0`) builds the production kiosk into `dist/ota/` (not public) and prints version, sha256 and size. It checks that the manifest matches the file, that the binary has no demo code and that the version is newer than what the flasher installs.

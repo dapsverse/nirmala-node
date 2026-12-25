@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { flasherDefaults, DEFAULT_OTA_URL } from '../../ota-dashboard/scripts/prepare-flasher.mjs';
 
 test('the default is the flasher project\'s static manifest', () => {
-  assert.equal(DEFAULT_OTA_URL, 'https://nirmala-node-flasher.vercel.app/fw/manifest.json');
+  assert.equal(DEFAULT_OTA_URL, 'https://fw.backend-nirmalah.web.id/fw/manifest.json');
   assert.deepEqual(flasherDefaults({}), { otaurl: DEFAULT_OTA_URL });
 });
 

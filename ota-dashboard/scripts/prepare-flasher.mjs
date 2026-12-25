@@ -24,11 +24,11 @@ const COPIES = [
 ];
 
 // What the flasher page fills in by itself: the update (OTA) address a freshly provisioned kiosk starts with.
-// It is the flasher project's own static manifest (https://nirmala-node-flasher.vercel.app/fw/manifest.json, with firmware.bin next to it). Nothing is served there
+// It is the flasher project's own static manifest (https://fw.backend-nirmalah.web.id/fw/manifest.json, with firmware.bin next to it). Nothing is served there
 // until a release is published on purpose (tools/build_ota.py --publish), so until then a kiosk simply gets "404" on its check and stays as it is.
 // It must NOT end in /ota/manifest.json: the kiosk takes that for the fleet server and starts sending heartbeats to it.
 // FLASHER_OTA_URL overrides it (an https address); FLASHER_OTA_URL=none leaves the field empty.
-export const DEFAULT_OTA_URL = "https://nirmala-node-flasher.vercel.app/fw/manifest.json";
+export const DEFAULT_OTA_URL = "https://fw.backend-nirmalah.web.id/fw/manifest.json";
 
 export function flasherDefaults(env = process.env) {
   const given = String(env.FLASHER_OTA_URL ?? "").trim();
