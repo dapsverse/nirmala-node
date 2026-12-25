@@ -9,6 +9,7 @@ ESP32 kiosk (`esp32-kiosk/`), relay controller (`promini-relay/`), web flasher (
 - Fixed: the flasher now fills in the custom domain by default. The flasher project still has to be deployed by hand for it to take effect.
 - Kiosk 1.9.0 + relay 0.5.0: washer cycle ends when the A2 sensor (>= 0.3 V = running) was on and then stays off for 10 s. Published for OTA; the Pro Mini must be flashed over USB; not yet tried on a real machine.
 - Kiosk 1.10.0 (not published for OTA): the web form (Settings > "Isi kode (scan QR)", same Wi-Fi) also takes outlet ID, set code and both device secrets; validated like USB, never shown back. Not yet tried on a device.
+- The relay board on the test machine is an 8 MHz Pro Mini: flash `promini_8mhz` (the 16 MHz build uploads fine but answers at 28800 baud, so the kiosk shows state "error").
 - Open: the CA bundle is unchanged. Kiosks already set to the `vercel.app` URL must have it changed (web form or "Send settings only").
 
 ## Tests
