@@ -401,8 +401,8 @@ static void wifiWatch(uint32_t now);
 #define LED_G_PIN       16
 #define LED_B_PIN       17
 #define LED_ACTIVE_LOW  1        // the on-board RGB LED is common-anode
-#define LED_LEVEL       90       // max brightness 0..255 (full brightness is very bright)
-#define LED_SELFTEST    1        // red -> green -> blue at boot
+#define LED_LEVEL       0        // the RGB LED stays off (owner's choice); 90 brings the status colours back
+#define LED_SELFTEST    0        // red -> green -> blue at boot
 static const uint8_t LED_CH[3] = { 1, 2, 3 };
 
 struct Rgb { uint8_t r, g, b; };
