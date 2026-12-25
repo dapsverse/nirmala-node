@@ -40,7 +40,8 @@ function paint() {
   }
   const label = getTheme() === 'dark' ? t('Switch to light mode', 'Ganti ke mode terang') : t('Switch to dark mode', 'Ganti ke mode gelap');   // the button says what it will do
   for (const button of document.querySelectorAll('.nv-theme')) { button.setAttribute('aria-label', label); button.title = label; }
-  document.querySelector('#admin-link').href = localStorage.getItem(TOKEN_KEY) ? '/dashboard' : '/login';
+  const adminLink = document.querySelector('#admin-link');
+  if (adminLink) adminLink.href = localStorage.getItem(TOKEN_KEY) ? '/dashboard' : '/login';
   for (const listener of listeners) listener(lang);
 }
 
