@@ -45,6 +45,7 @@ struct Shared {
   char kioskLabel[24];
   uint16_t payTimeoutS;
   char state[MAPI_ROLES][20];
+  char runCmd[MAPI_ROLES][40];   // id of the START command of the running cycle ("" = none / unknown): goes into the heartbeat while running
   MapiPay pay; char payRef[40], payProg[40], payId[40]; bool payCreate, payCancel; uint32_t payPollAt, payGiveUp;
   MapiCmd cmd[MAPI_CMD_Q]; uint8_t ncmd;
   Ack ack[MAPI_ACK_Q]; uint8_t nack;
@@ -296,6 +297,12 @@ void mapiSetState(int role, const char *state) {
   if (role < 0 || role >= MAPI_ROLES) return;
   Lock l;
   if (strcmp(g.state[role], state)) copy(g.state[role], sizeof g.state[role], state);
+}
+void mapiSetRunCmd(int role, const char *id) {
+  if (role < 0 || role >= MAPI_ROLES) return;
+  Lock l;
+  if (!id) id = "";
+  if (strcmp(g.runCmd[role], id)) copy(g.runCmd[role], sizeof g.runCmd[role], id);
 }
 void mapiSuspend(bool on) { Lock l; g.suspend = on; if (!on) g.suspended = false; }
 bool mapiSuspended() { Lock l; return g.suspended; }
@@ -608,13 +615,21 @@ void doConfig(int role, uint32_t now) {
 }
 
 // ---- heartbeat
+// Body: fw, state, [config_version], last_seq, then (new, optional for the backend) "cmd" = id of the START command being run (only while state is "running" and the id is known)
+// and "boot_s" = seconds since boot. Worst case: ~60 fixed + fw 15 + state 19 + ver 23 + seq 10 + cmd 39 + boot_s 10 = ~176 bytes, well under 288.
+static void hbBody(char *body, size_t cap, const char *fw, const char *state, const char *ver, uint32_t seq, const char *cmd, uint32_t bootS) {
+  size_t n = (size_t)snprintf(body, cap, "{\"fw\":\"%s\",\"state\":\"%s\"", fw, state);
+  if (ver[0] && n < cap) n += (size_t)snprintf(body + n, cap - n, ",\"config_version\":\"%s\"", ver);
+  if (n < cap) n += (size_t)snprintf(body + n, cap - n, ",\"last_seq\":%lu", (unsigned long)seq);
+  if (cmd[0] && !strcmp(state, "running") && n < cap) n += (size_t)snprintf(body + n, cap - n, ",\"cmd\":\"%s\"", cmd);
+  if (n < cap) n += (size_t)snprintf(body + n, cap - n, ",\"boot_s\":%lu}", (unsigned long)bootS);
+}
 void doHeartbeat(int role, uint32_t now) {
-  char state[20], ver[24], fw[16];
+  char state[20], ver[24], fw[16], cmd[40];
   uint32_t seq;
-  { Lock l; copy(state, sizeof state, g.state[role][0] ? g.state[role] : "idle"); copy(ver, sizeof ver, g.cfgVer[role]); copy(fw, sizeof fw, g.fw); seq = g.evSeq[role]; }
-  char body[160];
-  if (ver[0]) snprintf(body, sizeof body, "{\"fw\":\"%s\",\"state\":\"%s\",\"config_version\":\"%s\",\"last_seq\":%lu}", fw, state, ver, (unsigned long)seq);
-  else snprintf(body, sizeof body, "{\"fw\":\"%s\",\"state\":\"%s\",\"last_seq\":%lu}", fw, state, (unsigned long)seq);
+  { Lock l; copy(state, sizeof state, g.state[role][0] ? g.state[role] : "idle"); copy(ver, sizeof ver, g.cfgVer[role]); copy(fw, sizeof fw, g.fw); seq = g.evSeq[role]; copy(cmd, sizeof cmd, g.runCmd[role]); }
+  char body[288];
+  hbBody(body, sizeof body, fw, state, ver, seq, cmd, mp::millis() / 1000UL);
   int st = call(role, "POST", MAPI_PREFIX "/heartbeat", body, NULL);
   linkNote(0, role, st, st == 200 && docOk);
   if (st == 200 && docOk) {

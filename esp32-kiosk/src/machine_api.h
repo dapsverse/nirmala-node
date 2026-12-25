@@ -94,6 +94,7 @@ bool mapiPayOpen();                        // a payment is being created or wait
 void mapiWorkerRestarted();                // device only: the network task was replaced after a hung call (fails a payment that was being created)
 bool mapiRestartWorker();                  // device only: replace a hung network task; false when it could not be done safely
 uint8_t mapiRestartsInARow();              // device only: replacements since the last request the server answered                   // device only: which call it is (1 connect, 2 send, 3 receive)
+void mapiSetRunCmd(int role, const char *id);    // id of the START command of the cycle running on this machine ("" = none): sent as "cmd" in the heartbeat while running
 void mapiSetState(int role, const char *state);   // "idle", "running", "awaiting_payment", "error": goes into the heartbeat
 
 // ---- payments (one at a time)

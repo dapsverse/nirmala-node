@@ -66,6 +66,7 @@ struct Backend {
   struct Seen { std::string role, method, path, body; };
   std::vector<Seen> log;
   std::vector<std::string> events, acks, heartbeatState[2];
+  std::string heartbeatBody[2];
   int count[2] = { 0, 0 };                        // requests per role
   int idn = 1;
 
@@ -111,7 +112,7 @@ inline uint32_t Backend::now() { return (uint32_t)((int64_t)g_epochBase + FAKE_M
 
 inline void Backend::reset() {
   skewSeconds = 0; checkSignatures = true; nonces.clear(); forceStatus = 0; dropReplies = 0; cmds.clear(); pays.clear(); log.clear(); events.clear(); acks.clear();
-  heartbeatState[0].clear(); heartbeatState[1].clear(); count[0] = count[1] = 0; nextSeq = 1; configChanged[0] = configChanged[1] = false; idn = 1;
+  heartbeatState[0].clear(); heartbeatState[1].clear(); heartbeatBody[0].clear(); heartbeatBody[1].clear(); count[0] = count[1] = 0; nextSeq = 1; configChanged[0] = configChanged[1] = false; idn = 1;
   for (int r = 0; r < 2; r++) {
     secret[r] = std::string(r ? "fedcba9876543210" : "0123456789abcdef");
     secret[r] = secret[r] + secret[r] + secret[r] + secret[r];
@@ -188,6 +189,7 @@ inline std::string Backend::handle(const Req &r) {
   if (path == "/heartbeat" && r.method == "POST") {
     if (!hasBody) return error(400, "BAD_REQUEST", "body");
     heartbeatState[role].push_back(bodyStr("state"));
+    heartbeatBody[role] = r.body;
     bool pending = false;
     for (auto &c : cmds) if (c.role == role && (c.status == "pending" || c.status == "delivered") && c.expiresAt > now()) pending = true;
     char b[300];

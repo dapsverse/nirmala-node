@@ -175,6 +175,35 @@ static void testTime() {
 }
 
 // ================================================================ flows
+static void testHeartbeatBody() {
+  printf("heartbeat body: cmd and boot_s\n");
+  char b[288];
+  hbBody(b, sizeof b, "1.8.4", "idle", "", 7, "", 12);
+  CHECK(!strcmp(b, "{\"fw\":\"1.8.4\",\"state\":\"idle\",\"last_seq\":7,\"boot_s\":12}"), "idle: no cmd, boot_s present");
+  hbBody(b, sizeof b, "1.8.4", "running", "v9", 7, "cmd_abc123", 345);
+  CHECK(!strcmp(b, "{\"fw\":\"1.8.4\",\"state\":\"running\",\"config_version\":\"v9\",\"last_seq\":7,\"cmd\":\"cmd_abc123\",\"boot_s\":345}"), "running with cmd");
+  hbBody(b, sizeof b, "1.8.4", "running", "", 7, "", 5);
+  CHECK(!strstr(b, "\"cmd\""), "running but id unknown (old stored job): no cmd");
+  hbBody(b, sizeof b, "1.8.4", "idle", "", 7, "stale", 5);
+  CHECK(!strstr(b, "\"cmd\""), "cmd only while running");
+  char fw[16], ver[24], cmd[40], st[20];
+  memset(fw, 'f', 15); fw[15] = 0; memset(ver, 'v', 23); ver[23] = 0; memset(cmd, 'c', 39); cmd[39] = 0; strcpy(st, "awaiting_payment");
+  strcpy(st, "running");
+  hbBody(b, sizeof b, fw, st, ver, 4294967295UL, cmd, 4294967295UL);
+  CHECK(strlen(b) < sizeof b - 20 && b[strlen(b) - 1] == '}', "worst case fits with room to spare");
+  printf("  worst-case heartbeat body: %d bytes of %d\n", (int)strlen(b), (int)sizeof b);
+}
+
+static void testHeartbeatLive() {
+  printf("heartbeat live: running machine reports its command\n");
+  fresh();
+  waitFor(bothReady, 8000);
+  mapiSetRunCmd(0, "cmd_live_1"); mapiSetState(0, "running");
+  backend.heartbeatBody[0].clear();
+  run(25000);
+  CHECK(backend.heartbeatBody[0].find("\"state\":\"running\"") != std::string::npos && backend.heartbeatBody[0].find("\"cmd\":\"cmd_live_1\"") != std::string::npos && backend.heartbeatBody[0].find("\"boot_s\":") != std::string::npos, "washer heartbeat carries state, cmd and boot_s");
+  CHECK(backend.heartbeatBody[1].find("\"cmd\"") == std::string::npos && backend.heartbeatBody[1].find("\"boot_s\":") != std::string::npos, "idle dryer: boot_s only");
+}
 static void testBoot() {
   printf("boot: heartbeat, programs, events\n");
   fresh();
@@ -723,7 +752,9 @@ int main() {
   testJson();
   testHttp();
   testTime();
+  testHeartbeatBody();
   testBoot();
+  testHeartbeatLive();
   testConfigEdge();
   testOneSecret();
   testCashierStart();

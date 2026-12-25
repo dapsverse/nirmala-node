@@ -69,6 +69,14 @@ int main() {
     CHECK(!jobRestorable("1|100|200|c1|x", &l, &t, id, sizeof id, n, sizeof n));
     CHECK(!jobRestorable("2|100|200", &l, &t, id, sizeof id, n, sizeof n)); }
 
+  // the id of the START command survives encode/parse (the heartbeat's "cmd"); an old stored job without an id still restores, with an empty id
+  { unsigned long l, t; char id[40], n[24];
+    char s[100]; jobEncode(s, sizeof s, true, 900, 2400, "cmd_0123456789abcdef", "Cuci hemat");
+    CHECK(jobRestorable(s, &l, &t, id, sizeof id, n, sizeof n) && l == 900 && t == 2400 && !strcmp(id, "cmd_0123456789abcdef") && !strcmp(n, "Cuci hemat"));
+    jobEncode(s, sizeof s, true, 900, 2400, "", "Cuci hemat");
+    CHECK(jobRestorable(s, &l, &t, id, sizeof id, n, sizeof n) && id[0] == 0 && !strcmp(n, "Cuci hemat"));
+    CHECK(jobRestorable("2|900|2400||Cuci", &l, &t, id, sizeof id, n, sizeof n) && id[0] == 0); }
+
   printf("cycle_abort_test: %d checks, %d failed\n", checks, fails);
   return fails ? 1 : 0;
 }

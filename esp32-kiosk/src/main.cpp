@@ -3582,6 +3582,7 @@ static void backendTick(uint32_t now) {
     saveCfg();
     labelDirty = true;
   }
+  for (int k = 0; k < 2; k++) mapiSetRunCmd(k, jobs[k].st == JS_RUN ? jobs[k].cmdId : "");
   for (int k = 0; k < 2; k++)
     mapiSetState(k, jobs[k].st == JS_RUN ? "running" : (!controllerReady() ? "error" : (payWaiting(k) ? "awaiting_payment" : "idle")));
   mapiSuspend(otaNetBusy());           // an update check or download needs the memory of the connection
