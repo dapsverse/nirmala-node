@@ -2,6 +2,7 @@ import { COPY } from "./copy";
 import { LangMemory } from "./LangMemory";
 import { Mark } from "./NirmalaLogo";
 import type { Lang } from "@/lib/lang";
+import { ADMIN_ENABLED } from "@/lib/features";
 
 const PART = ["kiosk", "driver", "cloud"] as const;
 const REPO = "https://github.com/dviviantoro/nirmala-node";
@@ -42,8 +43,8 @@ export function Landing({ lang }: { lang: Lang }) {
               <p className="lead">{t.hero.lead}</p>
               <div className="cta">
                 <a className="btn primary lg" href="/flasher">{t.hero.flash}</a>
-                <a className="btn lg" href="/login">{t.hero.login}</a>
-                <a className="more" href="/login?demo=1">{t.hero.demo}<span aria-hidden="true"> →</span></a>
+                {ADMIN_ENABLED && <a className="btn lg" href="/login">{t.hero.login}</a>}
+                {ADMIN_ENABLED && <a className="more" href="/login?demo=1">{t.hero.demo}<span aria-hidden="true"> →</span></a>}
               </div>
               <p className="note">{t.hero.note}</p>
             </div>
@@ -100,7 +101,7 @@ export function Landing({ lang }: { lang: Lang }) {
           <Shot name="flasher" lang={lang} alt={t.install.alt} width={1280} height={900} />
         </section>
 
-        <section className="shell block feature flip" aria-labelledby="admin-title">
+        {ADMIN_ENABLED && <section className="shell block feature flip" aria-labelledby="admin-title">
           <div>
             <p className="eyebrow">{t.admin.eyebrow}</p>
             <h2 id="admin-title">{t.admin.title}</h2>
@@ -112,14 +113,14 @@ export function Landing({ lang }: { lang: Lang }) {
             </div>
           </div>
           <Shot name="dashboard" lang={lang} alt={t.admin.alt} width={1280} height={800} />
-        </section>
+        </section>}
       </main>
 
       <footer className="shell foot">
         <p className="brandline"><Mark className="mark" />{t.footer.line}</p>
         <nav>
           <a href="/flasher">{t.footer.flasher}</a>
-          <a href="/login">{t.footer.admin}</a>
+          {ADMIN_ENABLED && <a href="/login">{t.footer.admin}</a>}
           <a href={REPO} rel="noopener">{t.footer.source}</a>
         </nav>
       </footer>

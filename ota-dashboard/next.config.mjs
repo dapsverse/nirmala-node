@@ -12,7 +12,13 @@ const nextConfig = {
   poweredByHeader: false,
   async redirects() {
     // Indonesian is the default language now and lives at / (English is /en). The old Indonesian address /id goes there.
-    return [{ source: "/id", destination: "/", permanent: true }];
+    const rules = [{ source: "/id", destination: "/", permanent: true }];
+    // No OTA backend (NEXT_PUBLIC_API_URL empty): there is nothing to sign in to, so the Admin area goes to the flasher.
+    // Not permanent: set the variable and /login and /dashboard work again. Same rule as lib/features.ts (ADMIN_ENABLED).
+    if (!(process.env.NEXT_PUBLIC_API_URL ?? "").trim()) {
+      rules.push({ source: "/login", destination: "/flasher", permanent: false }, { source: "/dashboard", destination: "/flasher", permanent: false });
+    }
+    return rules;
   },
   async rewrites() {
     return [
