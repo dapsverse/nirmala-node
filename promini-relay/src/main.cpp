@@ -7,6 +7,7 @@
  *
  * Wiring: ESP32 GPIO1 (TX0) -> D0 (RXI), ESP32 GPIO3 (RX0) <- D1 (TXO), common GND. A 5 V board needs a divider on TXO.
  *         relay 1 = A0, relay 2 = A1, relay 3 = D7, relay 4 = D6 (HIGH closes the relay)
+ *         washer door lock sensor on A2: >= 0.3 V = locked, i.e. the washer is running (pull it down to GND with 10k-100k)
  *         RS485 module: D8 receives, D9 sends; the module switches direction by itself.
  *
  * Watchdog: if loop() stops for 2 s, the watchdog interrupt switches the relays off and restarts the firmware by jumping to
@@ -20,7 +21,13 @@
 #include <avr/wdt.h>
 #include "ctrl_core.h"
 
-#define FW_VERSION          "0.4.1"
+#define FW_VERSION          "0.5.0"
+
+// Washer door lock sensor. Measured against the internal 1.1 V reference, so the threshold does not move with the board's supply.
+// The highest sample of each window is used, so both a DC level and a 50 Hz signal (by its peak) work.
+#define LOCK_PIN            A2
+#define LOCK_ON_COUNTS      279        // 0.3 V / 1.1 V * 1023
+#define LOCK_WINDOW_MS      100UL
 
 // Relay outputs, relay 1..4. A HIGH pin closes the relay.
 static const uint8_t RELAY_PIN[CTRL_RELAYS] = { A0, A1, 7, 6 };
@@ -84,6 +91,7 @@ void setup() {
   // relays first: make sure they are off before anything else happens
   relaysOff();                                     // sets the level while the pins are still inputs
   for (uint8_t i = 0; i < CTRL_RELAYS; i++) pinMode(RELAY_PIN[i], OUTPUT);
+  analogReference(INTERNAL);
   Serial.begin(RELAY_LINK_BAUD);
   rs485.begin(PZEM_BAUD);
   ctrl.setResetCause(resetCause());
@@ -108,6 +116,11 @@ void loop() {
       lineOverflow = true;
     }
   }
+  static int lockPeak = 0;
+  static uint32_t lockAt = 0;
+  int v = analogRead(LOCK_PIN);
+  if (v > lockPeak) lockPeak = v;
+  if (now - lockAt >= LOCK_WINDOW_MS) { ctrl.setLock(lockPeak >= LOCK_ON_COUNTS); lockPeak = 0; lockAt = now; }
   ctrl.tick(now);
   meters.tick(now);
   // MCU supply/temperature are reported as 0 (unknown), as before.

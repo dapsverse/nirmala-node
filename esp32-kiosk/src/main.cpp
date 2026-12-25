@@ -184,6 +184,7 @@ enum JobStep : uint8_t { ST_POWER, ST_GAP, ST_PLAY, ST_RUN };   // the machine's
 struct Job { JobState st; JobStep step; uint8_t opt; uint32_t stepAt, startMs, durMs, doneMs; char name[24]; char cmdId[40]; };   // name: kept so a new backend config never renames a running cycle; cmdId: the START command that began it
 static Job jobs[2];                                         // [0] wash, [1] dry
 #include "pzem_cycle.h"
+#include "cycle_lock.h"
 static bool anyJobRunning() { return jobs[0].st == JS_RUN || jobs[1].st == JS_RUN; }
 
 // ============================== SETTINGS (persisted in NVS) ==============================
@@ -512,7 +513,8 @@ static void jobsApplyRelays() { setRelays(jobs[0].st == JS_RUN, jobs[1].st == JS
 // ============================== power figures of a running cycle (pzem_cycle.h, pzem_config.h) ==============================
 static pzem::Agg pwrAgg[2];                // [0] wash, [1] dry: aggregates of the running cycle (a few bytes, no per-sample arrays)
 static pzem::Idle pwrIdle[2];
-static bool pwrEnd[2];                     // PZEM_END_DETECT: the machine stopped by itself (always false when the flag is 0)
+static bool pwrEnd[2];                     // the machine stopped by itself (washer door lock sensor, or PZEM_END_DETECT)
+static cyclock::State washLock;
 static uint32_t pwrLogAt[2], pwrPollAt;
 static uint8_t pwrPollNext;
 
@@ -554,7 +556,8 @@ static void pwrTick(uint32_t now) {
   pwrPoll(now);
   for (int k = 0; k < 2; k++) {
     bool running = jobs[k].st == JS_RUN && jobs[k].step == ST_RUN;
-    if (!running) { pwrAgg[k].active = false; pwrEnd[k] = false; pzem::idleReset(pwrIdle[k]); continue; }
+    if (!running) { pwrAgg[k].active = false; pwrEnd[k] = false; pzem::idleReset(pwrIdle[k]); if (k == 0) washLock = cyclock::State(); continue; }
+    if (k == 0 && !pwrEnd[0] && cyclock::stopped(washLock, rl.up ? rl.lock : -1, now)) { pwrEnd[0] = true; Serial.println("LOCK wash stopped"); }
     if (!pwrAgg[k].active) { pzem::reset(pwrAgg[k], now); pzem::idleReset(pwrIdle[k]); pwrLogAt[k] = now + PZEM_LOG_MS; }
     pzem::Sample s = {};
     bool ok = pwrRead(k, now, PZEM_STALE_MS, &s);
@@ -936,7 +939,7 @@ static bool jobAbort(int k, cabort::Reason why) {
 // Runs from the 100 ms app timer, before any screen logic, so cycle timing never depends on the UI.
 static void jobsTick(uint32_t now) {
   static uint32_t lastSave = 0;
-  pwrTick(now);                                             // power figures of the running cycles (never blocks, never changes a cycle unless PZEM_END_DETECT)
+  pwrTick(now);                                             // power figures and end-of-machine detection of the running cycles (never blocks)
   for (int k = 0; k < 2; k++) {
     if (jobs[k].st == JS_RUN && jobs[k].step != ST_RUN) {   // starting: the clock waits until the play button is pressed
       jobs[k].startMs = now;
