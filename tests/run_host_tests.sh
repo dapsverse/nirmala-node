@@ -39,5 +39,11 @@ trap 'rm -f "$bin" "$mbin" "$pbin" "$ibin" "$qbin"' EXIT
 c++ -std=c++14 -Wall -Wextra -I esp32-kiosk/src tests/policy_test.cpp -o "$qbin"
 "$qbin" | tail -2
 
+# 8. Ending a cycle early (button / STOP command): planning, idempotence, an ended cycle is never resumed (esp32-kiosk/src/cycle_abort.h)
+abin="$(mktemp -t cycle_abort_test.XXXXXX)"
+trap 'rm -f "$bin" "$mbin" "$pbin" "$ibin" "$qbin" "$abin"' EXIT
+c++ -std=c++14 -Wall -Wextra -I esp32-kiosk/src tests/cycle_abort_test.cpp -o "$abin"
+"$abin" | tail -2
+
 # 3. The production firmware must stay free of demo code. (The dashboard's own demo mode, in ota-dashboard/, is a different thing and stays.)
 python3 tests/production_guard.py

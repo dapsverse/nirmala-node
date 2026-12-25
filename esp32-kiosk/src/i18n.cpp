@@ -136,7 +136,10 @@ static const Tr TABLE[] = {
 #if KIOSK_DEMO
   { "Mode demo", "Demo mode" },
 #endif
-  { "Reset pabrik", "Factory reset" }, { "Mulai ulang perangkat", "Restart device" }, { "Info perangkat", "Device info" },
+  { "Akhiri siklus cuci", "End wash cycle" }, { "Akhiri siklus kering", "End dry cycle" }, { "Mengakhiri...", "Ending..." },
+  { "berjalan · tap untuk mengakhiri", "running · tap to end" }, { "tidak ada siklus", "no cycle" },
+  { "Siklus diakhiri. Periksa mesin secara fisik!", "Cycle ended. Check the machine in person!" }, { "Tidak ada siklus yang berjalan", "No cycle is running" },
+    { "Reset pabrik", "Factory reset" }, { "Mulai ulang perangkat", "Restart device" }, { "Info perangkat", "Device info" },
   // ---- device info
   { "Pemilik dan mesin", "Owner and machine" }, { "Pemilik", "Owner" }, { "ID pemilik", "Owner ID" }, { "ID mesin", "Machine ID" },
   { "Server API", "API server" }, { "Kunci API", "API key" },

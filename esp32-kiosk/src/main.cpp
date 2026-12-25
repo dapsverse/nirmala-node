@@ -33,6 +33,7 @@
 #include "ota.h"
 #include "mapi_policy.h"
 #include "sys_reason.h"
+#include "cycle_abort.h"
 #if !KIOSK_DEMO
 #include "machine_api.h"
 #endif
@@ -691,28 +692,9 @@ static void jobSave(int k, uint32_t now) {
   Preferences p;
   if (!p.begin("jobs", false)) return;
   char key[3] = { 'j', (char)('0' + k), 0 }, v[96];
-  if (jobs[k].st == JS_RUN)
-    snprintf(v, sizeof v, "2|%lu|%lu|%s|%s", (unsigned long)((jobs[k].durMs - jobElapsed(k, now)) / 1000), (unsigned long)(jobs[k].durMs / 1000), jobs[k].cmdId, jobs[k].name);
-  else v[0] = 0;
+  cabort::jobEncode(v, sizeof v, jobs[k].st == JS_RUN, (unsigned long)((jobs[k].durMs - jobElapsed(k, now)) / 1000), (unsigned long)(jobs[k].durMs / 1000), jobs[k].cmdId, jobs[k].name);
   if (p.getString(key, "") != String(v)) p.putString(key, v);
   p.end();
-}
-static bool jobParse(const char *s, unsigned long *left, unsigned long *total, char *id, size_t idCap, char *name, size_t nameCap) {
-  char *e;
-  if (strncmp(s, "2|", 2)) return false;
-  s += 2;
-  *left = strtoul(s, &e, 10);
-  if (e == s || *e != '|') return false;
-  s = e + 1;
-  *total = strtoul(s, &e, 10);
-  if (e == s || *e != '|') return false;
-  s = e + 1;
-  const char *bar = strchr(s, '|');
-  if (!bar || (size_t)(bar - s) >= idCap) return false;
-  memcpy(id, s, (size_t)(bar - s));
-  id[bar - s] = 0;
-  strlcpy(name, bar + 1, nameCap);
-  return true;
 }
 static void jobsRestore() {
   Preferences p;
@@ -722,7 +704,7 @@ static void jobsRestore() {
     String v = p.getString(key, "");
     unsigned long left = 0, total = 0;
     char id[40], name[24];
-    if (!jobParse(v.c_str(), &left, &total, id, sizeof id, name, sizeof name) || left == 0 || left > 8UL * 3600 || total < left || total > 8UL * 3600) continue;
+    if (!cabort::jobRestorable(v.c_str(), &left, &total, id, sizeof id, name, sizeof name)) continue;
     jobs[k].opt = 0;
     strlcpy(jobs[k].name, name, sizeof jobs[k].name);
     strlcpy(jobs[k].cmdId, id, sizeof jobs[k].cmdId);
@@ -842,11 +824,23 @@ static void backendReject(const MapiCmd &c, const char *why) {
   Serial.printf("CMD %s for the %s refused: %s\n", c.type, c.role ? "dryer" : "washer", why);
 }
 
+static bool jobAbort(int k, cabort::Reason why);
+
 // One command from the backend. true = dealt with (it is answered and leaves the queue); false = cannot run yet, ask again at the next tick.
 // A START the customer has paid for is never refused for a reason that passes (the money is not refunded when the machine refuses): it waits.
 static bool backendCommand(const MapiCmd &c, uint32_t now) {
   int k = c.role;
   bool paid = !strcmp(c.source, "kiosk_payment");
+  if (!strcmp(c.type, "STOP")) {                             // end the cycle of this machine; idle machine or a STOP seen before: answer done, change nothing
+    uint32_t epS = mapiEpoch();
+    switch (cabort::stopPlan(jobs[k].st == JS_RUN, seenHas(c.id), c.expiresAt && epS && epS >= c.expiresAt)) {
+      case cabort::SP_REJECT_EXPIRED: backendReject(c, "expired"); return true;
+      case cabort::SP_ABORT: jobAbort(k, cabort::R_BACKEND_STOP); seenAdd(c.id); break;
+      default: break;
+    }
+    mapiAck(k, c.id, "done", NULL);
+    return true;
+  }
   if (strcmp(c.type, "START")) { backendReject(c, "unsupported"); return true; }
   if (seenHas(c.id)) {                                       // delivered again: answer again, run nothing
     mapiAck(k, c.id, "started", NULL);
@@ -896,10 +890,10 @@ static void backendJobDone(int k) {                          // the cycle ran it
   pwrAddEnd(k, d, sizeof d);
   mapiEvent(k, "cycle_done", jobs[k].cmdId, d);
 }
-// A cycle that ends without finishing (no code path does this today; kept ready, with the power figures, for the day one exists).
-__attribute__((unused)) static void backendJobAborted(int k) {
+// A cycle that ends without finishing (the "Akhiri siklus" button, the STOP command), with the power figures. The START command is not answered "done": the machine did not finish it.
+static void backendJobAborted(int k, cabort::Reason why) {
   char d[112];
-  snprintf(d, sizeof d, "{\"minutes\":%lu}", (unsigned long)(jobs[k].durMs / 60000UL));
+  snprintf(d, sizeof d, "{\"minutes\":%lu,\"reason\":\"%s\"}", (unsigned long)(jobs[k].durMs / 60000UL), cabort::reasonText(why));
   pwrAddEnd(k, d, sizeof d);
   mapiEvent(k, "cycle_aborted", jobs[k].cmdId, d);
 }
@@ -907,6 +901,36 @@ static void backendBoot() {                                  // cycles that go o
   for (int k = 0; k < 2; k++) if (jobs[k].st == JS_RUN) mapiEvent(k, "power_restored", jobs[k].cmdId, NULL);
 }
 #endif
+
+// End the running cycle of machine k now (the "Akhiri siklus" button, the STOP command). false = nothing was running.
+// Reuses the end of a normal cycle on the kiosk side: the stored cycle goes (a restart must not bring it back), the direct relay pins are released, the screens go idle.
+// It does NOT press the machine's power or play button and does not talk to the relay controller (offStage stays as it is): the kiosk cannot tell what state the machine is in,
+// and a press on the power button of a machine that is already off would switch it ON. The admin is told to look at the machine.
+static void showScreen(Scr id);
+static bool jobAbort(int k, cabort::Reason why) {
+  if (jobs[k].st != JS_RUN) return false;
+  uint32_t now = millis();
+  Serial.printf("CYCLE: abort %s reason=%s\n", k ? "dry" : "wash", cabort::reasonText(why));
+#if !KIOSK_DEMO
+  backendJobAborted(k, why);                                // before the job is cleared: it needs the id of the START command and the length
+#endif
+  jobs[k].st = JS_FREE;
+  jobs[k].step = ST_POWER;
+  jobs[k].cmdId[0] = 0;
+  pwrEnd[k] = false;
+  jobSave(k, now);                                          // not running: stores "", so the cycle is not resumed after a restart
+  {
+    Preferences p;                                          // make sure: read it back, remove the key if anything is left
+    if (p.begin("jobs", false)) {
+      char key[3] = { 'j', (char)('0' + k), 0 };
+      if (p.getString(key, "").length()) { p.remove(key); Serial.println("CYCLE: stored cycle removed"); }
+      p.end();
+    }
+  }
+  jobsApplyRelays();
+  if (curScr == SC_RUN && svc == k) showScreen(SC_IDLE);
+  return true;
+}
 
 // Runs from the 100 ms app timer, before any screen logic, so cycle timing never depends on the UI.
 static void jobsTick(uint32_t now) {
@@ -2711,6 +2735,49 @@ static lv_obj_t *setBrightLbl, *setResetLbl, *setWebLbl;
 #endif
 static bool resetArmed = false;
 
+// "Akhiri siklus": admin page (behind the PIN), one row per machine, two taps. States: 0 normal, 1 armed (tap again), 2 working, 3 result.
+static lv_obj_t *setEndLbl[2];
+static uint8_t endState[2], endResult[2];
+static uint32_t endUntil[2];
+static void endRefresh(int k) {
+  if (curScr != SC_SETTINGS || !setEndLbl[k]) return;
+  const char *t; lv_color_t col = C_MUTED;
+  if (endState[k] == 1) { t = "Tap lagi untuk konfirmasi!"; col = lv_color_hex(0xFF6B6B); }
+  else if (endState[k] == 2) { t = "Mengakhiri..."; col = C_TXT; }
+  else if (endState[k] == 3) { t = endResult[k] ? "Siklus diakhiri. Periksa mesin secara fisik!" : "Tidak ada siklus yang berjalan"; col = endResult[k] ? C_MINT : C_MUTED; }
+  else t = jobs[k].st == JS_RUN ? "berjalan · tap untuk mengakhiri" : "tidak ada siklus";
+  if (strcmp(lv_label_get_text(setEndLbl[k]), tr(t))) lv_label_set_text(setEndLbl[k], t);
+  lv_obj_set_style_text_color(setEndLbl[k], col, 0);
+}
+static void endTick(uint32_t now) {
+  for (int k = 0; k < 2; k++) {
+    if ((endState[k] == 1 || endState[k] == 3) && (int32_t)(now - endUntil[k]) >= 0) endState[k] = 0;
+    endRefresh(k);
+  }
+}
+static void endDoCb(lv_timer_t *t) {                         // one beat after the label says "Mengakhiri...": the page is never frozen
+  int k = (int)(intptr_t)t->user_data;
+  endResult[k] = jobAbort(k, cabort::R_MANUAL_LOCAL) ? 1 : 0;
+  endState[k] = 3;
+  endUntil[k] = millis() + (endResult[k] ? 20000UL : 4000UL);
+  endRefresh(k);
+}
+static void evtEndK(int k) {
+  if (endState[k] == 2) return;
+  if (endState[k] != 1) {
+    if (jobs[k].st != JS_RUN) { endResult[k] = 0; endState[k] = 3; endUntil[k] = millis() + 4000UL; }
+    else { endState[k] = 1; endUntil[k] = millis() + 4000UL; }
+    endRefresh(k);
+    return;
+  }
+  endState[k] = 2;
+  endRefresh(k);
+  lv_timer_t *t = lv_timer_create(endDoCb, 60, (void *)(intptr_t)k);
+  lv_timer_set_repeat_count(t, 1);
+}
+static void evtEndWash(lv_event_t *) { evtEndK(0); }
+static void evtEndDry(lv_event_t *) { evtEndK(1); }
+
 static void onCfgSaved() { updateMachineName(); saveCfg(); }
 
 // device info card: owner / machine ID / server API / API key come from the web form;
@@ -2842,6 +2909,13 @@ static lv_obj_t *buildSettings() {
   mkRow(list, y, 60, LV_SYMBOL_KEYBOARD, "PIN admin", C_ORANGE, evtSetPin, &setVal[1]); y += 68;
   mkRow(list, y, 60, LV_SYMBOL_CHARGE, "Kesehatan relay", C_MINT, evtSetHealth, &setVal[4]);   y += 68;
   mkRow(list, y, 60, LV_SYMBOL_SETTINGS, "Tes relay", C_BLUE, evtSetRelay, &setVal[2]);   y += 68;
+  for (int k = 0; k < 2; k++) {                                                // end a cycle that is still shown running (the machine was stopped by hand)
+    mkRow(list, y, 72, LV_SYMBOL_STOP, k ? "Akhiri siklus kering" : "Akhiri siklus cuci", lv_color_hex(0xFF6B6B), k ? evtEndDry : evtEndWash, &setEndLbl[k]);
+    lv_label_set_long_mode(setEndLbl[k], LV_LABEL_LONG_WRAP);
+    lv_obj_set_size(setEndLbl[k], 188, 36);
+    if (endState[k] == 1 || endState[k] == 2) endState[k] = 0;
+    y += 80;
+  }
 
   // brightness slider row
   lv_obj_t *br = mkRow(list, y, 80, LV_SYMBOL_IMAGE, "Kecerahan layar", C_LIGHT, NULL, NULL);
@@ -2889,6 +2963,7 @@ static lv_obj_t *buildSettings() {
   y += 68;
   resetArmed = false;
   settingsRefresh();
+  endRefresh(0); endRefresh(1);
   mkBox(list, 0, y + 8, 4, 4, C_NAVY, 0);                                      // scroll end spacer
   lv_obj_set_style_bg_opa(lv_obj_get_child(list, lv_obj_get_child_cnt(list) - 1), LV_OPA_TRANSP, 0);
   return s;
@@ -3658,6 +3733,7 @@ static void appTick(lv_timer_t *) {
         webShort(wt, sizeof wt);
         if (strcmp(lv_label_get_text(setWebLbl), tr(wt))) lv_label_set_text(setWebLbl, wt);
         lv_label_set_text(setVal[4], healthSummary());
+        endTick(now);
       }
       if (now - lastActMs > ADMIN_TIMEOUT_MS) showScreen(SC_IDLE);
       break;
