@@ -590,7 +590,7 @@ static void pwrTick(uint32_t now) {
 // relay off by itself after its 1 s ttl, so a hung kiosk can never leave a button held down.
 #define PULSE_S             1          // how long a button is held (the controller's ttl, in seconds)
 #define PULSE_GUARD_MS      1400UL     // the next press starts this long after the last one began
-#define POWER_TO_PLAY_MS    3000UL     // from the power press to the play press: the machine wakes up
+#define POWER_TO_PLAY_MS    5000UL     // from the power press to the play press: the machine wakes up
 #define PAUSE_TO_POWER_MS   3000UL     // from the pause press to the power press at the end
 #define PAUSE_BELOW_MS      (43UL * 60000UL)   // shorter programs end with a pause press first (the machine's own program is 45 minutes)
 // Which relay channel (1-4) of the controller is wired to which button, per machine (0 = washer, 1 = dryer). The controller knows nothing of
