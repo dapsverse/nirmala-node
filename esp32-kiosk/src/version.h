@@ -1,3 +1,3 @@
 #pragma once
 // Bumped by tools/release.py / the release workflow for every published firmware.
-#define FW_VERSION "1.11.6"
+#define FW_VERSION "1.11.7"

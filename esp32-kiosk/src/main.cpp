@@ -964,6 +964,11 @@ static bool jobAbort(int k, cabort::Reason why) {
     }
   }
   jobsApplyRelays();
+  if (k == 1) {                                             // the dryer does not stop by itself: press pause, then power
+    offStage[k] = OFF_PAUSE;
+    offGapAt[k] = 0;
+    offFlagSave(k);
+  }
   if (curScr == SC_RUN && svc == k) showScreen(SC_IDLE);
   return true;
 }
