@@ -3761,7 +3761,7 @@ void loop() {
                              (unsigned long)(perfN * 1000UL / (now - perfLast)), (unsigned long)(perfPx / perfN / 1000),
                              (unsigned long)(perfHandlerUs / (perfLoops ? perfLoops : 1)), (unsigned long)perfHandlerMax,
                              (unsigned long)(perfWaitUs / perfN), (unsigned long)(perfLoops * 1000UL / (now - perfLast)));
-    Serial.printf("   flush cpu total=%luus/frame\n", (unsigned long)(perfFlushUs / perfN));
+    if (perfN) Serial.printf("   flush cpu total=%luus/frame\n", (unsigned long)(perfFlushUs / perfN));      // perfN is 0 when no frame was drawn in the window: dividing by it panicked (IntegerDivideByZero)
     perfN = perfT = perfPx = 0; perfFlushUs = 0; perfWaitUs = perfHandlerUs = perfHandlerMax = perfLoops = 0;
     perfLast = now;
   }
