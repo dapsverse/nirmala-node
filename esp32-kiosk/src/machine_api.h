@@ -16,6 +16,7 @@
  */
 #include <stddef.h>
 #include <stdint.h>
+#include "mapi_link.h"
 
 #define MAPI_ROLES          2          // 0 = washer, 1 = dryer (the same numbers as the job engine's svc)
 #define MAPI_MAX_PROGRAMS   5
@@ -78,6 +79,8 @@ bool mapiAuthFailed();                     // the server refuses the credentials
 void mapiStatusText(char *out, size_t n);  // one short line in English for the serial log, e.g. "online, 1+1 programs"
 enum MapiStatus : uint8_t { MS_NOT_SET, MS_AUTH, MS_OFFLINE, MS_ONLINE };
 MapiStatus mapiStatus();                   // what the information page says, in its own words
+MapiLinkInfo mapiLinkInfo(int role);       // heartbeat health of one machine, for the information page (see mapi_link.h)
+void mapiLinkTarget(char *host, size_t hn, char *setCode, size_t sn);   // host name (no secret, no path) and set code in use; "" when unknown
 unsigned mapiProgramCount(int role);
 uint32_t mapiEpoch();                      // epoch seconds as the server counts them (the clock plus what the server taught us), 0 while the clock is not set
 bool mapiTakePrograms(int role, MapiProgram *out, int *n);   // true once after every change; copies the list

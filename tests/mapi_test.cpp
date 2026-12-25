@@ -562,6 +562,69 @@ static void testFastPoll() {
   CHECK(fake::g_ms - t0 <= 3600, "a cashier start is picked up within one poll interval (3 s)");
 }
 
+static void testLinkInfo() {
+  printf("backend link summary\n");
+  fresh();
+  MapiLinkInfo i0 = mapiLinkInfo(0);
+  CHECK(i0.ready && !i0.tried && mapiLinkSummary(i0).state == ML_NONE, "configured but nothing sent yet: Belum ada");
+  settle();
+  for (int r = 0; r < 2; r++) {
+    MapiLinkInfo i = mapiLinkInfo(r);
+    MapiLinkView v = mapiLinkSummary(i);
+    CHECK(v.state == ML_OK && i.hbStatus == 200 && i.failStreak == 0 && i.okCount >= 1 && i.okAgoS < MAPI_LINK_OK_S, "after boot both machines show OK");
+    CHECK(i.cfgStatus == 200 && i.cmdStatus == 200, "config and commands status are kept");
+  }
+  char host[64], sc[20];
+  mapiLinkTarget(host, sizeof host, sc, sizeof sc);
+  CHECK(!strcmp(host, "backend-nirmalah.web.id") && sc[0], "host name and set code, no secret");
+  CHECK(!strstr(host, backend.secret[0].c_str()) && !strstr(sc, backend.secret[0].c_str()), "the secret is not part of what the screen can read");
+  // the server cannot be reached: status 0, failures count up, the last good time is kept
+  conn.failOpen = true; conn.close();
+  run(70000);
+  MapiLinkInfo d = mapiLinkInfo(0);
+  CHECK(d.hbStatus == 0 && d.failStreak >= 2 && mapiLinkSummary(d).state == ML_FAIL && mapiLinkSummary(d).reason == MLR_NET, "no connection: status 0, Gagal / tidak ada koneksi");
+  CHECK(d.okCount >= 1 && d.okAgoS >= 60, "the last good time is kept");
+  conn.failOpen = false;
+  // the server answers with an error
+  backend.forceStatus = 403; backend.forceCode = "MACHINE_DISABLED";
+  run(90000);
+  d = mapiLinkInfo(0);
+  CHECK(d.hbStatus == 403 && mapiLinkSummary(d).reason == MLR_403 && d.failStreak >= 1, "403: machine disabled");
+  backend.forceStatus = 503; backend.forceCode = "UNAVAILABLE";
+  run(90000);
+  d = mapiLinkInfo(0);
+  CHECK(d.hbStatus == 503 && mapiLinkSummary(d).reason == MLR_5XX, "503: server");
+  backend.forceStatus = 0;
+  run(90000);
+  MapiLinkInfo u = mapiLinkInfo(0);
+  CHECK(mapiLinkSummary(u).state == ML_OK && u.failStreak == 0, "back: OK again, streak reset");
+  // Wi-Fi gone: nothing is sent, after 60 s the last good heartbeat counts as stale
+  fake::g_link = false;
+  run(65000);
+  CHECK(mapiLinkSummary(mapiLinkInfo(0)).reason == MLR_STALE, "Wi-Fi lost: no new reply");
+  fake::g_link = true;
+  // a machine without a secret is not served
+  fresh(true, false);
+  settle();
+  CHECK(!mapiLinkInfo(1).ready && mapiLinkSummary(mapiLinkInfo(1)).state == ML_NONE && mapiLinkSummary(mapiLinkInfo(0)).state == ML_OK, "no secret: Belum ada, the other machine is fine");
+  // log lines on change only
+  int hb = 0;
+  for (auto &l : fake::g_logLines) if (l.find("API: hb ") != std::string::npos) hb++;
+  CHECK(hb >= 1 && hb <= 2, "heartbeat log lines are on change only");
+}
+
+// pure summary table
+static void testLinkSummary() {
+  printf("link summary table\n");
+  MapiLinkInfo i; memset(&i, 0, sizeof i);
+  i.ready = true; i.tried = true; i.okAgoS = 0xFFFFFFFFu;
+  struct { uint16_t st; MapiLinkReason r; } t[] = { { 0, MLR_NET }, { 401, MLR_401 }, { 403, MLR_403 }, { 404, MLR_404 }, { 500, MLR_5XX }, { 503, MLR_5XX }, { 418, MLR_OTHER } };
+  for (auto &x : t) { i.hbStatus = x.st; MapiLinkView v = mapiLinkSummary(i); CHECK(v.state == ML_FAIL && v.reason == x.r && *mapiLinkReasonText(v.reason), "failure reason"); }
+  i.hbStatus = 200; i.okAgoS = 59;  CHECK(mapiLinkSummary(i).state == ML_OK, "59 s: OK");
+  i.okAgoS = 60; CHECK(mapiLinkSummary(i).state == ML_FAIL && mapiLinkSummary(i).reason == MLR_STALE, "60 s: stale");
+  i.ready = false; CHECK(mapiLinkSummary(i).state == ML_NONE, "not ready: none");
+}
+
 int main() {
   testHashes();
   testJson();
@@ -579,6 +642,8 @@ int main() {
   testSecurity();
   testEventsOrder();
   testFastPoll();
+  testLinkInfo();
+  testLinkSummary();
   printf("%d checks, %d failed\n", checks, fails);
   printf(fails ? "MAPI TESTS FAILED\n" : "MAPI TESTS PASSED\n");
   return fails ? 1 : 0;

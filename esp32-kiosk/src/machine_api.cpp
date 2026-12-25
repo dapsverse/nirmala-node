@@ -49,6 +49,7 @@ struct Shared {
   Ack ack[MAPI_ACK_Q]; uint8_t nack;
   Ev ev[MAPI_EV_Q]; uint8_t nev; uint32_t evDue;
   uint32_t evSeq[MAPI_ROLES];
+  struct Link { uint32_t okAt, okCount; uint16_t hb, cfg, cmd, streak; bool tried, okSeen; } link[MAPI_ROLES];   // heartbeat health, for mapiLinkInfo
 };
 Shared g;
 
@@ -204,6 +205,7 @@ void mapiConfigure(const MapiSettings &s) {
   copy(g.secret[0], sizeof g.secret[0], s.secretWasher && strlen(s.secretWasher) == 64 ? s.secretWasher : "");
   copy(g.secret[1], sizeof g.secret[1], s.secretDryer && strlen(s.secretDryer) == 64 ? s.secretDryer : "");
   g.authBad = false; g.err[0] = 0;
+  memset(g.link, 0, sizeof g.link);
   g.reset = true;                                                      // the worker starts over with the new credentials
 }
 
@@ -229,6 +231,24 @@ void mapiStatusText(char *out, size_t n) {
   for (int r = 0; r < MAPI_ROLES; r++) if (g.okAt[r] && now - g.okAt[r] < MAPI_ONLINE_MS) on = true;
   if (!on) { snprintf(out, n, "offline%s%s", g.err[0] ? ": " : "", g.err); return; }
   snprintf(out, n, "online, %u+%u programs", (unsigned)g.nprog[0], (unsigned)g.nprog[1]);
+}
+MapiLinkInfo mapiLinkInfo(int role) {
+  MapiLinkInfo o;
+  memset(&o, 0, sizeof o);
+  o.okAgoS = 0xFFFFFFFFu;
+  if (role < 0 || role >= MAPI_ROLES) return o;
+  Lock l;
+  const Shared::Link &k = g.link[role];
+  o.ready = g.configured && g.secret[role][0];
+  o.tried = k.tried;
+  if (k.okSeen) o.okAgoS = (mp::millis() - k.okAt) / 1000UL;
+  o.hbStatus = k.hb; o.cfgStatus = k.cfg; o.cmdStatus = k.cmd; o.failStreak = k.streak; o.okCount = k.okCount;
+  return o;
+}
+void mapiLinkTarget(char *host, size_t hn, char *setCode, size_t sn) {
+  Lock l;
+  if (host && hn) copy(host, hn, g.host);
+  if (setCode && sn) copy(setCode, sn, g.setCode);
 }
 MapiStatus mapiStatus() {
   Lock l;
@@ -437,6 +457,31 @@ void markFail(uint32_t now, int status) {
   nextTryMs = now + backoffMs + (mp::random32() % 500);
 }
 
+// Remember how the last heartbeat / config / commands request went (kind 0 hb, 1 cfg, 2 cmd). A line in the log only when the
+// outcome changes, never one per request.
+void linkNote(int kind, int role, int st, bool good) {
+  bool say = false, ok = false; int streak = 0;
+  {
+    Lock l;
+    Shared::Link &k = g.link[role];
+    k.tried = true;
+    if (kind == 1) k.cfg = (uint16_t)st;
+    if (kind == 2) k.cmd = (uint16_t)st;
+    // After a failure the worker waits (up to 30 s) and the config / commands requests come first, so during an outage they are what
+    // finds out; any request that failed in the way a heartbeat fails counts as the heartbeat's failure. A good one only counts for a heartbeat.
+    if (kind != 0 && !(st == 0 || st >= 500 || st == 401 || st == 403)) return;
+    uint16_t before = k.hb; bool had = k.okSeen || k.streak;
+    k.hb = (uint16_t)st;
+    if (good) { k.okAt = mp::millis(); k.okSeen = true; k.okCount++; k.streak = 0; ok = true; say = !(had && before == 200); }
+    else { if (k.streak < 65535) k.streak++; say = !had || before != (uint16_t)st; }
+    streak = k.streak;
+  }
+  if (!say) return;
+  const char *nm = role ? "dry" : "wash";
+  if (ok) mp::log("API: hb %s ok", nm);
+  else mp::log("API: hb %s FAIL %d (n=%d)", nm, st, streak);
+}
+
 // ---- config
 void applyConfig(int role) {
   int pr = mj::get(doc, 0, "programs");
@@ -508,6 +553,7 @@ void doConfig(int role, uint32_t now) {
   { Lock l; copy(ver, sizeof ver, g.cfgVer[role]); }
   if (ver[0]) snprintf(inm, sizeof inm, "\"%s\"", ver);
   int st = call(role, "GET", MAPI_PREFIX "/config", NULL, inm[0] ? inm : NULL);
+  linkNote(1, role, st, false);
   if (st == 200 && docOk) { markOk(role); applyConfig(role); R[role].cfgWanted = false; R[role].cfgAt = now + 600000UL; }
   else if (st == 304) { markOk(role); R[role].cfgWanted = false; R[role].cfgAt = now + 600000UL; }
   else if (st == 0 || st >= 500 || st == 401 || st == 403) { markFail(now, st); R[role].cfgAt = now + 5000; }
@@ -523,6 +569,7 @@ void doHeartbeat(int role, uint32_t now) {
   if (ver[0]) snprintf(body, sizeof body, "{\"fw\":\"%s\",\"state\":\"%s\",\"config_version\":\"%s\",\"last_seq\":%lu}", fw, state, ver, (unsigned long)seq);
   else snprintf(body, sizeof body, "{\"fw\":\"%s\",\"state\":\"%s\",\"last_seq\":%lu}", fw, state, (unsigned long)seq);
   int st = call(role, "POST", MAPI_PREFIX "/heartbeat", body, NULL);
+  linkNote(0, role, st, st == 200 && docOk);
   if (st == 200 && docOk) {
     markOk(role);
     long v;
@@ -547,6 +594,7 @@ void doPoll(int role, uint32_t now) {
   if (R[role].cursor[0]) snprintf(path, sizeof path, MAPI_PREFIX "/commands?wait=0&after=%s", R[role].cursor);
   else snprintf(path, sizeof path, MAPI_PREFIX "/commands?wait=0");
   int st = call(role, "GET", path, NULL, NULL);
+  linkNote(2, role, st, false);
   if (R[role].fastUntil && due(now, R[role].fastUntil)) R[role].fastUntil = 0;
   R[role].pollAt = now + (R[role].fastUntil ? 1000UL : R[role].pollEvery);       // faster for a minute after a payment: the START command is on its way
   if (st != 200 || !docOk) {

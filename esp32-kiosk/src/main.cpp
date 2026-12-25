@@ -2857,6 +2857,7 @@ enum InfoRow { IR_OWNER, IR_OWNERID, IR_MID, IR_API, IR_KEY,
                IR_SSID, IR_WSTAT, IR_IP, IR_MAC, IR_HOST,
 #if !KIOSK_DEMO
                IR_SRV,
+               IR_BEW, IR_BED, IR_BESET,
 #endif
                IR_FWV, IR_OTAST, IR_LAST, IR_BUILD, IR_PART, IR_OTAURL,
                IR_RLST, IR_RLRST, IR_RLFR, IR_RLCMD, IR_RLUP, IR_RLMASK,
@@ -2872,6 +2873,7 @@ static const InfoDef INFO_DEF[IR_COUNT] = {
   { "Jaringan", "Wi-Fi", 24 }, { NULL, "Status", 24 }, { NULL, "Alamat IP", 24 }, { NULL, "MAC", 24 }, { NULL, "Form web", 44 },
 #if !KIOSK_DEMO
   { NULL, "Backend", 44 },
+  { "Koneksi BE", "Mesin cuci", 44 }, { NULL, "Pengering", 44 }, { NULL, "Set / server", 44 },
 #endif
   { "Firmware", "Versi", 24 }, { NULL, "Pembaruan", 44 }, { NULL, "Update terakhir", 44 }, { NULL, "Build", 24 }, { NULL, "Partisi", 24 }, { NULL, "URL OTA", 62 },
   { "Kontroler relay", "Status", 24 }, { NULL, "Restart", 24 }, { NULL, "Frame", 24 }, { NULL, "Cmd gagal", 24 }, { NULL, "Uptime", 24 }, { NULL, "Relay aktif", 24 },
@@ -2885,6 +2887,21 @@ static const InfoDef INFO_DEF[IR_COUNT] = {
 static lv_obj_t *infoList, *infoVal[IR_COUNT], *infoBtnLbl;
 
 static void infoSet(InfoRow r, const char *t) { if (strcmp(lv_label_get_text(infoVal[r]), tr(t))) lv_label_set_text(infoVal[r], t); }
+#if !KIOSK_DEMO
+// One machine's heartbeat health: "OK" / "Gagal: reason" / "Belum ada", then the last good one and the failures in a row.
+static void infoBeLink(InfoRow row, int role) {
+  MapiLinkInfo li = mapiLinkInfo(role);
+  MapiLinkView v = mapiLinkSummary(li);
+  char t[160], ago[24] = "-";
+  if (li.okAgoS != 0xFFFFFFFFu) snprintf(ago, sizeof ago, "%lu %s", (unsigned long)li.okAgoS, tr("dtk lalu"));
+  const char *head = v.state == ML_OK ? "OK" : (v.state == ML_FAIL ? "Gagal" : "Belum ada");
+  if (v.state == ML_FAIL) snprintf(t, sizeof t, "%s: %s\n%s: %s · %s: %u", tr(head), tr(mapiLinkReasonText(v.reason)), tr("terakhir OK"), ago, tr("gagal beruntun"), (unsigned)li.failStreak);
+  else if (v.state == ML_OK) snprintf(t, sizeof t, "%s\n%s: %s · %s: %u", tr(head), tr("terakhir OK"), ago, tr("gagal beruntun"), (unsigned)li.failStreak);
+  else snprintf(t, sizeof t, "%s", tr(li.ready ? "Belum ada (menunggu)" : "Belum ada (belum diatur)"));
+  if (strcmp(lv_label_get_text(infoVal[row]), t)) lv_label_set_text(infoVal[row], t);
+  lv_obj_set_style_text_color(infoVal[row], v.state == ML_OK ? C_MINT : (v.state == ML_FAIL ? lv_color_hex(0xFF6B6B) : C_MUTED), 0);
+}
+#endif
 
 static void infoRefresh() {
   if (!infoList) return;
@@ -2909,6 +2926,12 @@ static void infoRefresh() {
     if (ms == MS_ONLINE) snprintf(t, sizeof t, "terhubung · %u+%u paket", mapiProgramCount(0), mapiProgramCount(1));
     else strlcpy(t, ms == MS_NOT_SET ? "belum diatur" : (ms == MS_AUTH ? "ditolak server" : "tidak terhubung"), sizeof t);
     infoSet(IR_SRV, t);
+    infoBeLink(IR_BEW, 0);
+    infoBeLink(IR_BED, 1);
+    char bh[64], bs[20];
+    mapiLinkTarget(bh, sizeof bh, bs, sizeof bs);
+    snprintf(t, sizeof t, "%s\n%s", bs[0] ? bs : "-", bh[0] ? bh : "-");
+    infoSet(IR_BESET, t);
   }
 #endif
   infoSet(IR_FWV, "v" FW_LABEL);
