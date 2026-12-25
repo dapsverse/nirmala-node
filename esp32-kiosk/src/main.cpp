@@ -31,6 +31,7 @@
 #include "variant.h"
 #include "version.h"
 #include "ota.h"
+#include "ota_policy.h"
 #include "mapi_policy.h"
 #include "sys_reason.h"
 #include "cycle_abort.h"
@@ -3380,10 +3381,14 @@ static bool otaGate(uint32_t now) {
   if (anyJobRunning()) return false;   // never reboot in the middle of a paid cycle (also when forced)
   if (otaForceInstall) return true;
   if (now - lastActMs < 300000UL) return false;
-  if (ESP.getMaxAllocHeap() >= 60000) return true;      // room for the download's TLS session
+  if (otaHeapOk(ESP.getFreeHeap(), ESP.getMaxAllocHeap())) {   // room for the download's TLS session (ota_policy.h)
+    if (ota.msg[0]) ota.msg[0] = 0;
+    return true;
+  }
   otaMakeRoom();                                        // not yet: the Machine API connection lets go of its memory (it comes back after the update check)
+  strlcpy(ota.msg, "menunggu memori", sizeof ota.msg);  // the Info page says so
   static uint32_t said = 0;
-  if (now - said > 30000UL) { said = now; Serial.printf("OTA: waiting for memory (free %u, largest block %u)\n", (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap()); }
+  if (now - said > 30000UL) { said = now; Serial.printf("OTA: install waits for memory (free %u, largest block %u; needs free >= %lu and blk >= %lu)\n", (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap(), (unsigned long)OTA_MIN_FREE, (unsigned long)OTA_MIN_BLOCK); }
   return false;
 }
 static void startOtaFlow() {
@@ -3693,6 +3698,11 @@ static void appTick(lv_timer_t *) {
           else if (now - otaErrAt > 6000) { otaErrAt = 0; otaAck(); showScreen(SC_IDLE); }
         } else if (otaStarted && ota.state == OTA_IDLE) {
           showScreen(SC_IDLE);
+        } else {                                       // one clear line per phase: no frozen-looking 0%
+          const char *phase = ota.state == OTA_VERIFYING ? "Memverifikasi firmware..." : (ota.progress == 0 ? "Menghubungkan ke server..." : "Mengunduh firmware...");
+          char m[112];
+          snprintf(m, sizeof m, "%s\n%s", tr(phase), tr("Jangan matikan daya."));
+          lv_label_set_text(otaMsg, m);
         }
       }
       break;

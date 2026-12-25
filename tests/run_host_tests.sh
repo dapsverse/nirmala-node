@@ -45,5 +45,11 @@ trap 'rm -f "$bin" "$mbin" "$pbin" "$ibin" "$qbin" "$abin"' EXIT
 c++ -std=c++14 -Wall -Wextra -I esp32-kiosk/src tests/cycle_abort_test.cpp -o "$abin"
 "$abin" | tail -2
 
+# 9. The updater's decisions: version comparison, manifest fields, install verdict, TLS heap gate (esp32-kiosk/src/ota_policy.h)
+obin="$(mktemp -t ota_policy_test.XXXXXX)"
+trap 'rm -f "$bin" "$mbin" "$pbin" "$ibin" "$qbin" "$abin" "$obin"' EXIT
+c++ -std=c++14 -Wall -Wextra -I esp32-kiosk/src tests/ota_policy_test.cpp -o "$obin"
+"$obin" | tail -2
+
 # 3. The production firmware must stay free of demo code. (The dashboard's own demo mode, in ota-dashboard/, is a different thing and stays.)
 python3 tests/production_guard.py

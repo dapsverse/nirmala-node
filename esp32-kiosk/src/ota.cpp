@@ -2,6 +2,7 @@
 #include "version.h"
 #include "i18n.h"
 #include "sys_reason.h"
+#include "ota_policy.h"
 #include <WiFi.h>
 #include <HTTPClient.h>
 #include <WiFiClientSecure.h>
@@ -30,17 +31,16 @@ static volatile bool beatBusy = false;
 static volatile bool gNeedRoom = false;                // a TLS session is due but the heap is too small for it while the Machine API connection is open
 static bool ntpStarted = false, healthDone = false, pendingFlag = false, forceCheck = false;
 
-// ---------------------------------------------------------------- version helpers
-static bool parseVer(const char *s, int v[3]) {
-  v[0] = v[1] = v[2] = 0;
-  if (*s == 'v' || *s == 'V') s++;
-  return sscanf(s, "%d.%d.%d", &v[0], &v[1], &v[2]) >= 2;
+// ---------------------------------------------------------------- version helpers: ota_policy.h (otaCmpVer, otaVerdict), tested on the host
+static inline int cmpVer(const char *a, const char *b) { return otaCmpVer(a, b); }
+
+// ---------------------------------------------------------------- serial log: every line starts with "OTA:" and says the heap when it matters
+static void heapNow(char *out, size_t n) {
+  snprintf(out, n, "heap free %u, min %u, blk %u", (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMinFreeHeap(), (unsigned)ESP.getMaxAllocHeap());
 }
-static int cmpVer(const char *a, const char *b) {   // <0 a older, 0 equal, >0 a newer
-  int x[3], y[3];
-  if (!parseVer(a, x) || !parseVer(b, y)) return 0;
-  for (int i = 0; i < 3; i++) if (x[i] != y[i]) return x[i] - y[i];
-  return 0;
+static void logHeap(const char *what) {
+  char h[72]; heapNow(h, sizeof h);
+  Serial.printf("OTA: %s (%s)\n", what, h);
 }
 
 // ---------------------------------------------------------------- tiny JSON field readers
@@ -68,6 +68,8 @@ static bool jsonNum(const String &b, const char *key, uint32_t &out) {
 }
 
 static void setError(const char *m) {
+  char h[72]; heapNow(h, sizeof h);
+  Serial.printf("OTA: FAILED: %s (%s)\n", m, h);
   strlcpy(ota.msg, m, sizeof ota.msg);
   ota.state = OTA_ERROR;
   if (failCount < 3) failCount++;
@@ -106,27 +108,38 @@ static bool httpBegin(HTTPClient &http, WiFiClientSecure &sc, WiFiClient &pc, co
   return true;
 }
 
+// the reason a request failed: the HTTP client's text, plus the TLS library's own when there is one
+static void logHttpFail(const char *what, int code, WiFiClientSecure &sc) {
+  char tls[80] = "";
+  sc.lastError(tls, sizeof tls);
+  Serial.printf("OTA: %s failed: HTTP %d (%s)%s%s\n", what, code, HTTPClient::errorToString(code).c_str(), tls[0] ? ", TLS: " : "", tls);
+}
+
 // ---------------------------------------------------------------- check task
 static void checkTask(void *) {
   ota.state = OTA_CHECKING;
   char url[160];
   strlcpy(url, gManifestUrl, sizeof url);
+  logHeap("check: start");
   WiFiClientSecure sc;
   WiFiClient pc;
   HTTPClient http;
   if (!httpBegin(http, sc, pc, url)) { setError("URL harus https"); vTaskDelete(NULL); return; }
   int code = http.GET();
   if (code != 200) {
+    logHttpFail("manifest", code, sc);
     char m[56]; snprintf(m, sizeof m, "manifest HTTP %d", code);
     http.end(); setError(m); vTaskDelete(NULL); return;
   }
   if (http.getSize() > 4096) { http.end(); setError("manifest terlalu besar"); vTaskDelete(NULL); return; }
   String body = http.getString();
   http.end();
+  logHeap("check: manifest read");
 
   char ver[16] = "", minv[16] = "", sha[65] = "";
   uint32_t size = 0;
-  if (!jsonStr(body, "version", ver, sizeof ver) || !jsonStr(body, "sha256", sha, sizeof sha) || !jsonNum(body, "size", size) || strlen(sha) != 64 || size < 100000) {
+  if (!jsonStr(body, "version", ver, sizeof ver) || !jsonStr(body, "sha256", sha, sizeof sha) || !jsonNum(body, "size", size) || !otaManifestFieldsOk(ver, sha, size)) {
+    Serial.printf("OTA: manifest rejected: version=\"%s\" sha256 length=%u size=%lu\n", ver, (unsigned)strlen(sha), (unsigned long)size);
     setError("manifest tidak valid"); vTaskDelete(NULL); return;
   }
   jsonStr(body, "min_version", minv, sizeof minv);
@@ -138,9 +151,12 @@ static void checkTask(void *) {
   String bad = p.isKey("badver") ? p.getString("badver", "") : String();
   p.end();
 
-  if (cmpVer(ver, FW_VERSION) <= 0) { strlcpy(ota.msg, "terbaru", sizeof ota.msg); failCount = 0; ota.state = OTA_IDLE; vTaskDelete(NULL); return; }
-  if (bad.length() && cmpVer(ver, bad.c_str()) == 0) { strlcpy(ota.msg, "versi ditolak (gagal sebelumnya)", sizeof ota.msg); ota.state = OTA_IDLE; vTaskDelete(NULL); return; }
-  if (minv[0] && cmpVer(FW_VERSION, minv) < 0) { strlcpy(ota.msg, "perlu pembaruan bertahap", sizeof ota.msg); ota.state = OTA_IDLE; vTaskDelete(NULL); return; }
+  OtaVerdict verdict = otaVerdict(ver, FW_VERSION, bad.c_str(), minv);
+  Serial.printf("OTA: manifest version=%s size=%lu min_version=%s installed=%s badver=%s -> %s\n", ver, (unsigned long)size, minv[0] ? minv : "-", FW_VERSION,
+                bad.length() ? bad.c_str() : "-", verdict == OV_NEWER ? "newer, update available" : verdict == OV_UP_TO_DATE ? "not newer, nothing to do" : verdict == OV_REFUSED_BAD ? "refused (failed here before)" : "needs an intermediate version first");
+  if (verdict == OV_UP_TO_DATE) { strlcpy(ota.msg, "terbaru", sizeof ota.msg); failCount = 0; ota.state = OTA_IDLE; vTaskDelete(NULL); return; }
+  if (verdict == OV_REFUSED_BAD) { strlcpy(ota.msg, "versi ditolak (gagal sebelumnya)", sizeof ota.msg); ota.state = OTA_IDLE; vTaskDelete(NULL); return; }
+  if (verdict == OV_NEED_STEP) { strlcpy(ota.msg, "perlu pembaruan bertahap", sizeof ota.msg); ota.state = OTA_IDLE; vTaskDelete(NULL); return; }
 
   // firmware.bin always lives next to manifest.json (never a URL taken from the manifest)
   strlcpy(gFwUrl, url, sizeof gFwUrl);
@@ -149,6 +165,9 @@ static void checkTask(void *) {
   strcpy(slash + 1, "firmware.bin");
   strlcpy(gSha, sha, sizeof gSha);
   gSize = size;
+  failCount = 0;
+  ota.msg[0] = 0;
+  Serial.printf("OTA: available v%s, firmware at %s\n", ver, gFwUrl);
   ota.state = OTA_AVAILABLE;
   vTaskDelete(NULL);
 }
@@ -183,15 +202,17 @@ static void beatTask(void *) {
 static void installTask(void *) {
   ota.state = OTA_DOWNLOADING;
   ota.progress = 0;
+  logHeap("download: start");
   WiFiClientSecure sc;
   WiFiClient pc;
   HTTPClient http;
   if (!httpBegin(http, sc, pc, gFwUrl)) { setError("URL firmware salah"); vTaskDelete(NULL); return; }
   int code = http.GET();
-  if (code != 200) { char m[56]; snprintf(m, sizeof m, "firmware HTTP %d", code); http.end(); setError(m); vTaskDelete(NULL); return; }
+  if (code != 200) { logHttpFail("firmware", code, sc); char m[56]; snprintf(m, sizeof m, "firmware HTTP %d", code); http.end(); setError(m); vTaskDelete(NULL); return; }
   int len = http.getSize();
-  if (len <= 0 || (uint32_t)len != gSize) { http.end(); setError("ukuran firmware tidak cocok"); vTaskDelete(NULL); return; }
-  if (!Update.begin(len)) { http.end(); setError("ruang OTA tidak cukup"); vTaskDelete(NULL); return; }
+  logHeap("download: connected");
+  if (len <= 0 || (uint32_t)len != gSize) { Serial.printf("OTA: size mismatch: server says %d, manifest says %lu\n", len, (unsigned long)gSize); http.end(); setError("ukuran firmware tidak cocok"); vTaskDelete(NULL); return; }
+  if (!Update.begin(len)) { Serial.printf("OTA: Update.begin(%d) failed (error %u)\n", len, (unsigned)Update.getError()); http.end(); setError("ruang OTA tidak cukup"); vTaskDelete(NULL); return; }
 
   mbedtls_sha256_context ctx;
   mbedtls_sha256_init(&ctx);
@@ -219,6 +240,7 @@ static void installTask(void *) {
     }
   }
   http.end();
+  Serial.printf("OTA: downloaded %d of %d bytes\n", done, len);
   if (done != len) { Update.abort(); mbedtls_sha256_free(&ctx); setError("unduhan tidak lengkap"); vTaskDelete(NULL); return; }
 
   ota.state = OTA_VERIFYING;
@@ -227,14 +249,15 @@ static void installTask(void *) {
   mbedtls_sha256_free(&ctx);
   char hex[65];
   for (int i = 0; i < 32; i++) sprintf(hex + i * 2, "%02x", h[i]);
-  if (strcasecmp(hex, gSha) != 0) { Update.abort(); setError("SHA-256 tidak cocok"); vTaskDelete(NULL); return; }
+  if (strcasecmp(hex, gSha) != 0) { Serial.printf("OTA: SHA-256 MISMATCH: expected %s, got %s\n", gSha, hex); Update.abort(); setError("SHA-256 tidak cocok"); vTaskDelete(NULL); return; }
+  Serial.printf("OTA: SHA-256 verified (%s)\n", hex);
 
   Preferences p;                                   // arm the rollback guard BEFORE the new image can boot
   p.begin("ota", false);
   p.putBool("pend", true);
   p.putUChar("boots", 0);
   p.end();
-  if (!Update.end(true)) { Update.abort(); setError("verifikasi image gagal"); vTaskDelete(NULL); return; }
+  if (!Update.end(true)) { Serial.printf("OTA: Update.end failed (error %u)\n", (unsigned)Update.getError()); Update.abort(); setError("verifikasi image gagal"); vTaskDelete(NULL); return; }
   {                                                // remember when this update was installed (clock is NTP-synced by the install gate)
     Preferences q;
     if (q.begin("ota", false)) {
@@ -245,6 +268,7 @@ static void installTask(void *) {
       q.end();
     }
   }
+  Serial.printf("OTA: v%s written to the other slot, restarting\n", ota.latest);
   vTaskDelay(pdMS_TO_TICKS(800));
   sysRestart("update installed");
 }
@@ -308,7 +332,7 @@ void otaTick(uint32_t nowMs, bool wifiUp, bool canCheck) {
   }
   if (!gManifestUrl[0]) return;
   if (gFleet && wifiUp && !beatBusy && nowMs >= nextBeatMs && ota.state != OTA_CHECKING && ota.state != OTA_DOWNLOADING && ota.state != OTA_VERIFYING) {
-    if (ESP.getMaxAllocHeap() >= 60000) {
+    if (otaHeapOk(ESP.getFreeHeap(), ESP.getMaxAllocHeap())) {
       beatBusy = true;
       nextBeatMs = nowMs + OTA_BEAT_MS;
       xTaskCreatePinnedToCore(beatTask, "ota_beat", 10240, NULL, 1, NULL, 0);
@@ -317,7 +341,12 @@ void otaTick(uint32_t nowMs, bool wifiUp, bool canCheck) {
   if (ota.state == OTA_ERROR || ota.state == OTA_IDLE) {
     bool due = forceCheck || (nowMs >= nextCheckMs);
     if (due && wifiUp && canCheck && ota.state != OTA_CHECKING) {
-      if (ESP.getMaxAllocHeap() < 60000) { gNeedRoom = true; return; }     // not enough room for a TLS session: the Machine API connection lets go of its memory
+      if (!otaHeapOk(ESP.getFreeHeap(), ESP.getMaxAllocHeap())) {            // not enough room for a TLS session: the Machine API connection lets go of its memory
+        gNeedRoom = true;
+        static uint32_t said = 0;
+        if (nowMs - said > 30000UL) { said = nowMs; char h[72]; heapNow(h, sizeof h); Serial.printf("OTA: check waits for memory (%s; needs free >= %lu and blk >= %lu)\n", h, (unsigned long)OTA_MIN_FREE, (unsigned long)OTA_MIN_BLOCK); }
+        return;
+      }
       forceCheck = false;
       static const uint32_t backoff[4] = { OTA_CHECK_MS, 3600000UL, 7200000UL, 14400000UL };
       nextCheckMs = nowMs + (failCount ? backoff[failCount > 3 ? 3 : failCount] : OTA_CHECK_MS);
@@ -331,6 +360,7 @@ bool otaUpdateReady() { return ota.state == OTA_AVAILABLE; }
 
 void otaInstall() {
   if (ota.state != OTA_AVAILABLE) return;
+  ota.msg[0] = 0;
   ota.state = OTA_DOWNLOADING;
   ota.progress = 0;
   xTaskCreatePinnedToCore(installTask, "ota_dl", 12288, NULL, 1, NULL, 0);
@@ -357,7 +387,7 @@ void otaStatusText(char *out, size_t n) {
   switch (ota.state) {
     case OTA_DISABLED:    snprintf(out, n, "%s", tr("OTA belum diatur")); break;
     case OTA_CHECKING:    snprintf(out, n, "%s", tr("memeriksa pembaruan...")); break;
-    case OTA_AVAILABLE:   snprintf(out, n, tr("tersedia v%s"), ota.latest); break;
+    case OTA_AVAILABLE:   snprintf(out, n, tr(ota.msg[0] ? "tersedia v%s, menunggu memori" : "tersedia v%s"), ota.latest); break;
     case OTA_DOWNLOADING: snprintf(out, n, tr("mengunduh %u%%"), (unsigned)ota.progress); break;
     case OTA_VERIFYING:   snprintf(out, n, "%s", tr("memverifikasi...")); break;
     case OTA_ERROR:       snprintf(out, n, tr("gagal: %s"), tr(ota.msg)); break;

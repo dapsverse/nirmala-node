@@ -7,7 +7,7 @@ The kiosk must be on firmware 1.8.1 or newer (older ones cannot make room in mem
 
 The address is `https://<your tunnel host>/ota/manifest.json` and never changes. Three ways to put it on a kiosk:
 
-1. **The web flasher.** It fills the field "Update (OTA) manifest URL" (under *More options*) by itself with this site's own server, so a kiosk flashed from the site has it at once. The value comes from `NEXT_PUBLIC_API_URL` at build time (`public/flasher/defaults.json`, not committed). Clear the field to leave a kiosk without updates.
+1. **The web flasher.** It fills the field "Update (OTA) manifest URL" (under *More options*) by itself with `https://nirmala-node-flasher.vercel.app/fw/manifest.json` (static files of the flasher's Vercel project, see [Static release](#static-release-vercel-no-server) below), so a kiosk flashed from the site has it at once. The value is `DEFAULT_OTA_URL` in `ota-dashboard/scripts/prepare-flasher.mjs` (`public/flasher/defaults.json`, not committed). Clear the field to leave a kiosk without updates.
 2. **The kiosk's web form.** Settings, "Form web (buka dari PC)", open the address on a phone or PC on the same Wi-Fi, fill "URL manifest OTA (HTTPS)", press *Simpan*.
 3. **USB**: the flasher's *Send settings only*.
 
@@ -58,3 +58,17 @@ The serial keys `o` (ask now) and `O` (skip the 5 minutes) exist only in a firmw
 | Appears, but "update pending" never finishes | Someone touched the screen in the last 5 minutes, a cycle is running, or (firmware older than 1.8.4) it is outside 01:00-05:00 | Wait, or restart the kiosk so it asks again |
 | `OTA: waiting for memory` in the log | The backend connection holds the memory | It lets go within a minute; if it never does, report the log |
 | Upload refused | Wrong file (merged image instead of the app image), or the version in the file is not higher | Use `esp32/firmware.bin` |
+
+
+## Static release (Vercel, no server)
+
+An alternative to the self-hosted server: two static files in the flasher's Vercel project, `/fw/manifest.json` and `/fw/firmware.bin`. The kiosk polls
+`https://nirmala-node-flasher.vercel.app/fw/manifest.json` (HTTPS, `firmware.bin` is always taken from the same folder, the address must NOT end in `/ota/manifest.json`).
+There is no per-kiosk targeting: every kiosk that polls and is idle takes a newer version. So the files are published **by hand, after approval**.
+
+1. `python3 tools/build_ota.py` (optionally `--min-version 1.8.0`) builds the production kiosk into `dist/ota/` (not public) and prints version, sha256 and size. It checks that the manifest matches the file, that the binary has no demo code and that the version is newer than what the flasher installs.
+2. Bench-test the files on one kiosk (flash the flasher's firmware first; point the kiosk at a copy of the files, see the desk-test steps in the release notes).
+3. After approval: `python3 tools/build_ota.py --publish --yes-i-am-sure` copies `dist/ota/*` to `ota-dashboard/public/fw/` (that folder is empty on purpose until now), then deploy the flasher project with the Vercel CLI.
+4. To withdraw: remove `public/fw/manifest.json` and deploy again (kiosks then see 404 and keep what they run). Kiosks that already installed stay on the new version; there is no downgrade (publish a newer fix instead).
+
+Serial log of a check (115200... see `esp32-kiosk/README.md`, "OTA memory"): lines start with `OTA:` and name the state, the latest version, the heap before the check and before the download, the SHA result and the reason of any failure.

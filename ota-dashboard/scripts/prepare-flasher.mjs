@@ -23,13 +23,18 @@ const COPIES = [
   ["@fontsource-variable/nunito/LICENSE", "fonts/nunito-LICENSE"],
 ];
 
-// What the flasher page fills in by itself: the update (OTA) address of THIS site's own server, so a kiosk flashed here already knows where
-// to look for updates. It comes from NEXT_PUBLIC_API_URL (the same setting the dashboard uses), so it is not written in the repository.
-// Empty when that setting is missing or is not an https address: the field then stays empty, as before.
+// What the flasher page fills in by itself: the update (OTA) address a freshly provisioned kiosk starts with.
+// It is the flasher project's own static manifest (https://nirmala-node-flasher.vercel.app/fw/manifest.json, with firmware.bin next to it). Nothing is served there
+// until a release is published on purpose (tools/build_ota.py --publish), so until then a kiosk simply gets "404" on its check and stays as it is.
+// It must NOT end in /ota/manifest.json: the kiosk takes that for the fleet server and starts sending heartbeats to it.
+// FLASHER_OTA_URL overrides it (an https address); FLASHER_OTA_URL=none leaves the field empty.
+export const DEFAULT_OTA_URL = "https://nirmala-node-flasher.vercel.app/fw/manifest.json";
+
 export function flasherDefaults(env = process.env) {
-  const base = String(env.NEXT_PUBLIC_API_URL ?? "").trim().replace(/\/+$/, "");
-  const otaurl = /^https:\/\/[^\s/]+(\/\S*)?$/.test(base) ? `${base}/ota/manifest.json` : "";
-  return { otaurl: otaurl.length <= 159 ? otaurl : "" };
+  const given = String(env.FLASHER_OTA_URL ?? "").trim();
+  if (given.toLowerCase() === "none") return { otaurl: "" };
+  const url = given || DEFAULT_OTA_URL;
+  return { otaurl: /^https:\/\/[^\s/]+(\/\S*)?$/.test(url) && url.length <= 159 ? url : "" };
 }
 
 export function prepareFlasher() {
