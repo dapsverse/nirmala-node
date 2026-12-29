@@ -510,6 +510,8 @@ static uint32_t jobElapsed(int k, uint32_t now) {
   if (d < 0) return 0;
   return (uint32_t)d > jobs[k].durMs ? jobs[k].durMs : (uint32_t)d;
 }
+// The washer has no duration: no countdown, progress or minutes are shown for it (it ends on its sensor).
+static bool timed(int k) { return KIOSK_DEMO || k != 0; }
 static int jobRemainSec(int k, uint32_t now) { return (jobs[k].durMs - jobElapsed(k, now) + 999) / 1000; }
 static void jobsApplyRelays() { setRelays(jobs[0].st == JS_RUN, jobs[1].st == JS_RUN); }
 
@@ -1465,7 +1467,11 @@ static void idleJobsUpdate(uint32_t now) {
   for (int k = 0; k < 2; k++) {
     if (jobs[k].st == JS_FREE) { lv_obj_add_flag(idleJob[k], LV_OBJ_FLAG_HIDDEN); continue; }
     char t[32];
-    if (jobs[k].st == JS_RUN) { int r = jobRemainSec(k, now); snprintf(t, sizeof t, "%s %02d:%02d", tr(k ? "Kering" : "Cuci"), r / 60, r % 60); }
+    if (jobs[k].st == JS_RUN) {
+      int r = jobRemainSec(k, now);
+      if (timed(k)) snprintf(t, sizeof t, "%s %02d:%02d", tr(k ? "Kering" : "Cuci"), r / 60, r % 60);
+      else snprintf(t, sizeof t, "%s", tr("Cuci"));
+    }
     else snprintf(t, sizeof t, "%s selesai", tr(k ? "Kering" : "Cuci"));
     lv_label_set_text(idleJobL[k], t);
     lv_obj_center(idleJobL[k]);
@@ -1550,10 +1556,11 @@ static void svcBadgeUpdate(uint32_t now) {
       int r = jobRemainSec(k, now);
       char t[12];
       snprintf(t, sizeof t, "%02d:%02d", r / 60, r % 60);
-      lv_label_set_text(svcTime[k], t);
+      lv_label_set_text(svcTime[k], timed(k) ? t : "");
       lv_label_set_text(svcStat[k], "Berjalan");
       lv_bar_set_value(svcBar[k], (int32_t)(jobElapsed(k, now) * 1000ULL / (jobs[k].durMs ? jobs[k].durMs : 1)), LV_ANIM_OFF);
-      lv_obj_clear_flag(svcBar[k], LV_OBJ_FLAG_HIDDEN);
+      if (timed(k)) lv_obj_clear_flag(svcBar[k], LV_OBJ_FLAG_HIDDEN);
+      else lv_obj_add_flag(svcBar[k], LV_OBJ_FLAG_HIDDEN);
       lv_obj_clear_flag(svcDot[k], LV_OBJ_FLAG_HIDDEN);
     } else {
       lv_label_set_text(svcTime[k], "");
@@ -1714,7 +1721,7 @@ static lv_obj_t *buildCycle() {
     lv_obj_t *nm = mkLbl(c, o->name, big ? &f_fredoka_28 : &f_fredoka_20, C_WHITE);
     lv_obj_set_pos(nm, 22, top2);
     char mt[24], rp[24];
-    lv_obj_t *du = mkLbl(c, minText(mt, sizeof mt, o->minutes), big ? &f_nunito_16 : &f_nunito_14, C_LIGHT);
+    lv_obj_t *du = mkLbl(c, timed(svc) ? minText(mt, sizeof mt, o->minutes) : "", big ? &f_nunito_16 : &f_nunito_14, C_LIGHT);
     lv_obj_set_pos(du, 22, h - top2 - (big ? 22 : 18));
     lv_obj_t *pr = mkLbl(c, rpText(rp, sizeof rp, o->amount), big ? &f_fredoka_28 : &f_fredoka_20, ac);
     lv_obj_align(pr, LV_ALIGN_BOTTOM_RIGHT, -16, -(top2 - (big ? 2 : 0)));
@@ -1760,7 +1767,8 @@ static lv_obj_t *buildPay() {
 #else
   const Opt *o = &payOpt;
 #endif
-  snprintf(line, sizeof line, tr(svc ? "Keringkan · %s · %s" : "Cuci · %s · %s"), tr(o->name), minText(mt, sizeof mt, o->minutes));
+  if (timed(svc)) snprintf(line, sizeof line, tr(svc ? "Keringkan · %s · %s" : "Cuci · %s · %s"), tr(o->name), minText(mt, sizeof mt, o->minutes));
+  else snprintf(line, sizeof line, "%s · %s", tr("Cuci"), tr(o->name));
   mkLblC(s, line, &f_nunito_14, C_LIGHT, 54);
 #if KIOSK_DEMO
   mkLblC(s, rpText(rp, sizeof rp, o->amount), &f_fredoka_48, C_WHITE, 76);
@@ -2072,8 +2080,13 @@ static lv_obj_t *buildRun() {
   addClothes(glass, g, dry ? CLOTH_DRY : CLOTH_WASH, dry ? 5000 : 3400);
   if (!dry) addFoam(glass, 4, 40, g - 40, g - 10, 110);
 
-  mkLblC(s, "Sisa waktu", &f_nunito_14, C_LIGHT, 314);
+  lv_obj_t *left = mkLblC(s, "Sisa waktu", &f_nunito_14, C_LIGHT, 314);
   runTimeLbl = mkLblC(s, "00:00", &f_fredoka_64, C_WHITE, 330);
+  if (!timed(svc)) {
+    lv_obj_add_flag(left, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(runTimeLbl, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(runArc, LV_OBJ_FLAG_HIDDEN);
+  }
   runStateLbl = mkLblC(s, dry ? "Mengeringkan" : "Mencuci", &f_fredoka_28, dry ? C_ORANGE : C_TEAL, 404);      // what is going on now
 #if KIOSK_DEMO
 
@@ -3176,7 +3189,11 @@ static void infoRefresh() {
   for (int i = 0; i < 4; i++) t[i] = (rl.mask >> (3 - i)) & 1 ? '1' : '0';
   snprintf(t + 4, sizeof t - 4, "  (CH4..CH1)"); infoSet(IR_RLMASK, t);
   for (int k = 0; k < 2; k++) {
-    if (jobs[k].st == JS_RUN) { int r = jobRemainSec(k, now); snprintf(t, sizeof t, "%s · sisa %02d:%02d", tr(jobs[k].name), r / 60, r % 60); }
+    if (jobs[k].st == JS_RUN) {
+      int r = jobRemainSec(k, now);
+      if (timed(k)) snprintf(t, sizeof t, "%s · sisa %02d:%02d", tr(jobs[k].name), r / 60, r % 60);
+      else snprintf(t, sizeof t, "%s", tr(jobs[k].name));
+    }
     else if (jobs[k].st == JS_DONE) snprintf(t, sizeof t, "selesai, belum diambil");
     else snprintf(t, sizeof t, "kosong");
     infoSet(k ? IR_JDRY : IR_JWASH, t);
