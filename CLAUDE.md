@@ -24,7 +24,7 @@ Not verified on the real machine: pause/resume, dryer stop presses, dryer timer 
 Open:
 - A 10k pull-down on A2 is recommended, not installed.
 - The CA bundle lacks GlobalSign Root CA: kiosks must use the custom OTA domain, not `vercel.app`.
-- PRs #1-#8 are stacked and open, none merged.
+- `master` of the fork matches what is installed (PRs #1-#8 merged 2026-12-29). `origin/fix/perf-div-by-zero` is not merged.
 
 ## Tests
 
