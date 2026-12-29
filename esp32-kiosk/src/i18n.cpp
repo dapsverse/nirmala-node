@@ -131,6 +131,7 @@ static const Tr TABLE[] = {
   { "Hapus semua pengaturan", "Erase all settings" }, { "Tap lagi untuk konfirmasi!", "Tap again to confirm!" },
   { "Pengaturan", "Settings" },
   { "Isi kode (scan QR)", "Enter codes (scan QR)" },
+  { "Jeda", "Pause" }, { "Lanjutkan", "Resume" }, { "Dijeda", "Paused" }, { "Masukkan PIN untuk\nmenjeda mesin", "Enter the PIN to\npause the machine" },
   { "Kesehatan relay", "Relay health" }, { "Tes relay", "Relay test" },
   { "Kecerahan layar", "Screen brightness" },
 #if KIOSK_DEMO

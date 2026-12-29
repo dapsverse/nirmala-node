@@ -11,6 +11,7 @@ ESP32 kiosk (`esp32-kiosk/`), relay controller (`promini-relay/`), web flasher (
 - Kiosk 1.10.0 (not published for OTA): the web form (Settings > "Isi kode (scan QR)", same Wi-Fi) also takes outlet ID, set code and both device secrets; validated like USB, never shown back. Not yet tried on a device.
 - The relay board on the test machine is an 8 MHz Pro Mini: flash `promini_8mhz` (the 16 MHz build uploads fine but answers at 28800 baud, so the kiosk shows state "error").
 - Kiosk 1.10.1 + relay 0.5.1: button relays fixed (power = 1 washer / 2 dryer, play = 3 / 4); heartbeat reply carries A2 in mV. A2 verified on the machine (running = 1, off = 0). Add a 10k pull-down on A2.
+- Kiosk 1.11.0: pause/resume of a running cycle (button on the run page, admin PIN, not asked again for 5 min; or PAUSE/RESUME from the dashboard). Clock and A2 end detection are frozen while paused. Not yet tried on the machine.
 - Open: the CA bundle is unchanged. Kiosks already set to the `vercel.app` URL must have it changed (web form or "Send settings only").
 
 ## Tests

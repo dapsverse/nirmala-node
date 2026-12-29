@@ -59,3 +59,5 @@ lbin="$(mktemp -t lock_test.XXXXXX)"
 c++ -std=c++14 -Wall -Wextra -I esp32-kiosk/src tests/lock_test.cpp -o "$lbin"
 "$lbin"
 rm -f "$lbin"
+
+c++ -std=c++17 -Wall -o /tmp/pause_test tests/pause_test.cpp && /tmp/pause_test
