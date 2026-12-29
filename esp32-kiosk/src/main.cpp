@@ -601,8 +601,8 @@ static void pwrTick(uint32_t now) {
 #define PAUSE_BELOW_MS      (43UL * 60000UL)   // shorter programs end with a pause press first (the machine's own program is 45 minutes)
 // Which relay channel (1-4) of the controller is wired to which button, per machine (0 = washer, 1 = dryer). The controller knows nothing of
 // this: it only closes the channels the kiosk names for the seconds the kiosk names. Change the wiring here, not in the controller.
-static const uint8_t BTN_POWER_CH[2] = { 1, 2 };
-static const uint8_t BTN_PLAY_CH[2]  = { 3, 4 };
+static const uint8_t BTN_POWER_CH[2] = { 1, 4 };
+static const uint8_t BTN_PLAY_CH[2]  = { 3, 2 };
 static inline uint8_t btnPower(int k) { return (uint8_t)(1u << (BTN_POWER_CH[k] - 1)); }
 static inline uint8_t btnPlay(int k)  { return (uint8_t)(1u << (BTN_PLAY_CH[k] - 1)); }
 enum : uint8_t { OFF_NONE = 0, OFF_POWER = 1, OFF_PAUSE = 2 };   // OFF_POWER = 1 is what older firmware saved as "true"
@@ -964,6 +964,11 @@ static bool jobAbort(int k, cabort::Reason why) {
     }
   }
   jobsApplyRelays();
+  if (k == 1) {                                             // the dryer does not stop by itself: press pause, then power
+    offStage[k] = OFF_PAUSE;
+    offGapAt[k] = 0;
+    offFlagSave(k);
+  }
   if (curScr == SC_RUN && svc == k) showScreen(SC_IDLE);
   return true;
 }
@@ -998,8 +1003,9 @@ static void jobsTick(uint32_t now) {
     if (jobPausable(k) && !jobPause[k].paused && (timeUp || pwrEnd[k])) {
       jobs[k].st = JS_DONE;
       jobs[k].doneMs = now;
-      // a machine that stopped by itself (pwrEnd) is only powered off: a press on play/pause could start it again
-      offStage[k] = (jobs[k].durMs < PAUSE_BELOW_MS && !pwrEnd[k]) ? OFF_PAUSE : OFF_POWER;   // saved first: after a restart the buttons are still pressed, never forgotten
+      // a machine that stopped by itself (pwrEnd) is only powered off: a press on play/pause could start it again.
+      // The washer that its sensor saw stop is already off: the power button toggles, so a press would switch it on again.
+      offStage[k] = (k == 0 && pwrEnd[0]) ? OFF_NONE : (jobs[k].durMs < PAUSE_BELOW_MS && !pwrEnd[k]) ? OFF_PAUSE : OFF_POWER;   // saved first: after a restart the buttons are still pressed, never forgotten
       offGapAt[k] = 0;
       offFlagSave(k);
 #if !KIOSK_DEMO
