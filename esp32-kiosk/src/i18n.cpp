@@ -130,7 +130,7 @@ static const Tr TABLE[] = {
 #endif
   { "Hapus semua pengaturan", "Erase all settings" }, { "Tap lagi untuk konfirmasi!", "Tap again to confirm!" },
   { "Pengaturan", "Settings" },
-  { "Form web (buka dari PC)", "Web form (open from PC)" },
+  { "Isi kode (scan QR)", "Enter codes (scan QR)" },
   { "Kesehatan relay", "Relay health" }, { "Tes relay", "Relay test" },
   { "Kecerahan layar", "Screen brightness" },
 #if KIOSK_DEMO
@@ -167,9 +167,11 @@ static const Tr TABLE[] = {
   { "Jul", "Jul" }, { "Agu", "Aug" }, { "Sep", "Sep" }, { "Okt", "Oct" }, { "Nov", "Nov" }, { "Des", "Dec" },
   // ---- web form page on the kiosk
   { "Wi-Fi belum\nterhubung", "Wi-Fi not\nconnected" },
-  { "Scan dengan HP, atau buka\nalamat di bawah dari PC", "Scan with your phone, or open\nthe address below from a PC" },
+  { "Scan pakai HP di Wi-Fi yang sama,\nlalu isi kode dari dashboard", "Scan with a phone on this Wi-Fi,\nthen enter the dashboard codes" },
   { "Alamat", "Address" },
-  { "Isi dari PC: pemilik, ID pemilik, ID mesin,\nserver API, kunci API, URL OTA.", "Set from a PC: owner, IDs,\nAPI server and key, OTA URL." },
+  { "Isi: ID outlet, set code, secret mesin,\npemilik, ID mesin, server API, URL OTA.", "Outlet ID, set code, secrets,\nowner, IDs, API server, OTA URL." },
+  { "ID outlet", "Outlet ID" }, { "Secret mesin cuci", "Washer secret" }, { "Secret pengering", "Dryer secret" },
+  { "ID outlet, set code, atau secret tidak valid", "Outlet ID, set code or secret is not valid" },
   { "PIN admin (bawaan!)", "Admin PIN (default!)" },
   // ---- Relay health
   { "menguji...", "testing..." }, { "belum diuji", "not tested" }, { "sehat", "healthy" }, { "perhatian", "attention" }, { "ada gangguan", "problem" },
