@@ -55,7 +55,7 @@ Commands carry an `id`; the ESP32 waits 300 ms for the reply and retries up to 3
 
 | Message | Meaning |
 |---|---|
-| `{"v":1,"t":"hb","seq":42,"mask":3,"up":120}` | Reply to every heartbeat: relay bitmask (bit0 = channel 1) and controller uptime in seconds. If `up` goes backwards the controller rebooted. |
+| `{"v":1,"t":"hb","seq":42,"mask":3,"up":120,"lock":1}` | Reply to every heartbeat: relay bitmask (bit0 = channel 1), controller uptime in seconds and the washer door lock sensor on A2 (1 = 0.3 V or more; controller 0.5.0+). The kiosk ends a washer cycle when the lock was on and then stays off for 10 s. If `up` goes backwards the controller rebooted. |
 | `{"v":1,"t":"ack","id":1,"ok":1,"mask":0,"up":5,"fw":"0.3.0","relays":4}` | Command done (`fw`, `relays`, `rst` (reset cause: `power` (power-on or brown-out), `pin` (reset button), `iwdg` (watchdog), `soft`, `wwdg`, `other`; the Pro Mini reports `power`, `pin`, `iwdg` and `other`) and `bad` (frames rejected for a bad CRC since boot) only in the `hello` reply). |
 | `{"v":1,"t":"pong","n":3}` | Answer to an ESP32 `ping`. |
 | `{"v":1,"t":"meter","n":1,"live":1,"dv":2304,"ma":12480,"dw":28450,"wh":1234567,"dhz":500,"pf":98}` | Latest readings of that meter: voltage (0.1 V), current (mA), active power (0.1 W), energy total kept by the meter (Wh), frequency (0.1 Hz), power factor (0.01). `{"v":1,"t":"meter","n":1,"live":0}` when it does not answer. |

@@ -53,3 +53,9 @@ c++ -std=c++14 -Wall -Wextra -I esp32-kiosk/src tests/ota_policy_test.cpp -o "$o
 
 # 3. The production firmware must stay free of demo code. (The dashboard's own demo mode, in ota-dashboard/, is a different thing and stays.)
 python3 tests/production_guard.py
+
+# washer door lock: end of cycle (esp32-kiosk/src/cycle_lock.h)
+lbin="$(mktemp -t lock_test.XXXXXX)"
+c++ -std=c++14 -Wall -Wextra -I esp32-kiosk/src tests/lock_test.cpp -o "$lbin"
+"$lbin"
+rm -f "$lbin"

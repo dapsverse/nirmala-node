@@ -142,6 +142,11 @@ static void onFrame(char *body, uint32_t now) {
   long v;
   rp::str(body, "t", t, sizeof t);
   if (rp::num(body, "mask", &v)) rl.mask = (uint8_t)v;
+  if (!strcmp(t, "hb")) {
+    int8_t lock = rp::num(body, "lock", &v) ? (v ? 1 : 0) : -1;
+    if (lock != rl.lock) Serial.printf("RL: washer lock %d\n", lock);
+    rl.lock = lock;
+  }
   if (rp::num(body, "up", &v)) {
     if ((uint32_t)v + 2 < rl.upSec) { rl.helloOk = false; Serial.println("RL: controller rebooted"); }   // uptime went backwards
     rl.upSec = (uint32_t)v;

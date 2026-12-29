@@ -23,6 +23,7 @@ struct RelayLink {
   bool up;               // a valid frame arrived within RL_TIMEOUT_MS
   bool helloOk;          // the controller answered "hello"
   uint8_t mask;          // relays as reported by the controller (bit0 = channel 1)
+  int8_t lock;           // washer door lock sensor: 1 locked, 0 open, -1 the controller does not report it
   char fw[16];           // controller firmware version
   char rst[8];           // why the controller last restarted (from the hello reply)
   uint32_t upSec;        // controller uptime (s); a smaller value than before = it rebooted
