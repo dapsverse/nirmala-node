@@ -43,7 +43,7 @@ class Controller {
   uint8_t mask() const { return relayMask; }
   uint32_t badFrames() const { return bad; }
   void setSensors(int vddMv, int tempC) { vdd = vddMv; temp = tempC; }     // optional: MCU supply (mV) and temperature (C), 0 = unknown
-  void setLock(bool on) { lock = on; }                                   // washer door lock sensor, reported in every heartbeat reply
+  void setLock(bool on, int mv = 0) { lock = on; a2 = mv; }                                 // washer door lock sensor, reported in every heartbeat reply
   void setResetCause(const char *c) { strlcpy_(rst, c, sizeof rst); }   // reported in the hello reply (why did the controller restart?)
 
   void begin(uint32_t now) { for (uint8_t i = 0; i < CTRL_RELAYS; i++) hk.relay(i, false); relayMask = 0; lastValid = 0; linked = false; (void)now; }
@@ -69,7 +69,7 @@ class Controller {
     if (CTRL_IS(t, "hb")) {
       long seq = 0;
       rp::num(body, "seq", &seq);
-      CTRL_PRINTF(jb, sizeof jb, "{\"v\":1,\"t\":\"hb\",\"seq\":%ld,\"mask\":%u,\"up\":%lu,\"lock\":%u}", seq, relayMask, (unsigned long)(now / 1000), lock ? 1u : 0u);
+      CTRL_PRINTF(jb, sizeof jb, "{\"v\":1,\"t\":\"hb\",\"seq\":%ld,\"mask\":%u,\"up\":%lu,\"lock\":%u,\"a2\":%d}", seq, relayMask, (unsigned long)(now / 1000), lock ? 1u : 0u, a2);
       reply(jb);
     } else if (CTRL_IS(t, "ping")) {                          // health check, ESP32 -> controller: echo the number back
       long n = 0;
@@ -139,6 +139,7 @@ class Controller {
   }
   char rst[8] = "";
   bool lock = false;
+  int a2 = 0;                                        // peak on A2 in mV (tops out at 1100), for calibrating the threshold
   static void strlcpy_(char *d, const char *s, size_t n) { size_t i = 0; for (; i + 1 < n && s[i]; i++) d[i] = s[i]; d[i] = 0; }
   bool linked = false, failsafePending = false;
 

@@ -401,8 +401,8 @@ static void wifiWatch(uint32_t now);
 #define LED_G_PIN       16
 #define LED_B_PIN       17
 #define LED_ACTIVE_LOW  1        // the on-board RGB LED is common-anode
-#define LED_LEVEL       90       // max brightness 0..255 (full brightness is very bright)
-#define LED_SELFTEST    1        // red -> green -> blue at boot
+#define LED_LEVEL       0        // the RGB LED stays off (owner's choice); 90 brings the status colours back
+#define LED_SELFTEST    0        // red -> green -> blue at boot
 static const uint8_t LED_CH[3] = { 1, 2, 3 };
 
 struct Rgb { uint8_t r, g, b; };
@@ -590,13 +590,13 @@ static void pwrTick(uint32_t now) {
 // relay off by itself after its 1 s ttl, so a hung kiosk can never leave a button held down.
 #define PULSE_S             1          // how long a button is held (the controller's ttl, in seconds)
 #define PULSE_GUARD_MS      1400UL     // the next press starts this long after the last one began
-#define POWER_TO_PLAY_MS    3000UL     // from the power press to the play press: the machine wakes up
+#define POWER_TO_PLAY_MS    5000UL     // from the power press to the play press: the machine wakes up
 #define PAUSE_TO_POWER_MS   3000UL     // from the pause press to the power press at the end
 #define PAUSE_BELOW_MS      (43UL * 60000UL)   // shorter programs end with a pause press first (the machine's own program is 45 minutes)
 // Which relay channel (1-4) of the controller is wired to which button, per machine (0 = washer, 1 = dryer). The controller knows nothing of
 // this: it only closes the channels the kiosk names for the seconds the kiosk names. Change the wiring here, not in the controller.
-static const uint8_t BTN_POWER_CH[2] = { 3, 4 };
-static const uint8_t BTN_PLAY_CH[2]  = { 1, 2 };
+static const uint8_t BTN_POWER_CH[2] = { 1, 2 };
+static const uint8_t BTN_PLAY_CH[2]  = { 3, 4 };
 static inline uint8_t btnPower(int k) { return (uint8_t)(1u << (BTN_POWER_CH[k] - 1)); }
 static inline uint8_t btnPlay(int k)  { return (uint8_t)(1u << (BTN_PLAY_CH[k] - 1)); }
 enum : uint8_t { OFF_NONE = 0, OFF_POWER = 1, OFF_PAUSE = 2 };   // OFF_POWER = 1 is what older firmware saved as "true"

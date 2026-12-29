@@ -21,7 +21,7 @@
 #include <avr/wdt.h>
 #include "ctrl_core.h"
 
-#define FW_VERSION          "0.5.0"
+#define FW_VERSION          "0.5.1"
 
 // Washer door lock sensor. Measured against the internal 1.1 V reference, so the threshold does not move with the board's supply.
 // The highest sample of each window is used, so both a DC level and a 50 Hz signal (by its peak) work.
@@ -120,7 +120,7 @@ void loop() {
   static uint32_t lockAt = 0;
   int v = analogRead(LOCK_PIN);
   if (v > lockPeak) lockPeak = v;
-  if (now - lockAt >= LOCK_WINDOW_MS) { ctrl.setLock(lockPeak >= LOCK_ON_COUNTS); lockPeak = 0; lockAt = now; }
+  if (now - lockAt >= LOCK_WINDOW_MS) { ctrl.setLock(lockPeak >= LOCK_ON_COUNTS, (int)(lockPeak * 1100L / 1023)); lockPeak = 0; lockAt = now; }
   ctrl.tick(now);
   meters.tick(now);
   // MCU supply/temperature are reported as 0 (unknown), as before.
