@@ -28,7 +28,7 @@ static const Tr TABLE[] = {
 #if !KIOSK_DEMO
   { "Pembayaran belum tersedia", "Payment not available" },
   { "Belum ada paket", "No programs yet" },
-  { "Membuat kode QR...", "Creating the QR code..." },
+  { "Membuat kode QR...", "Creating the QR code..." }, { "Gagal, coba lagi", "Failed, try again" }, { "Coba lagi", "Try again" },
   { "Mesin sedang dipakai", "The machine is in use" }, { "Mesin sedang dipesan", "The machine is reserved" },
   { "Paket tidak tersedia", "This program is not available" }, { "Pembayaran sedang\ngangguan", "Payments are\nnot working now" },
   { "Kiosk belum terdaftar", "This kiosk is not registered" }, { "Waktu pembayaran habis", "Payment time is over" },
@@ -136,7 +136,10 @@ static const Tr TABLE[] = {
 #if KIOSK_DEMO
   { "Mode demo", "Demo mode" },
 #endif
-  { "Reset pabrik", "Factory reset" }, { "Mulai ulang perangkat", "Restart device" }, { "Info perangkat", "Device info" },
+  { "Akhiri siklus cuci", "End wash cycle" }, { "Akhiri siklus kering", "End dry cycle" }, { "Mengakhiri...", "Ending..." },
+  { "berjalan · tap untuk mengakhiri", "running · tap to end" }, { "tidak ada siklus", "no cycle" },
+  { "Siklus diakhiri. Periksa mesin secara fisik!", "Cycle ended. Check the machine in person!" }, { "Tidak ada siklus yang berjalan", "No cycle is running" },
+    { "Reset pabrik", "Factory reset" }, { "Mulai ulang perangkat", "Restart device" }, { "Info perangkat", "Device info" },
   // ---- device info
   { "Pemilik dan mesin", "Owner and machine" }, { "Pemilik", "Owner" }, { "ID pemilik", "Owner ID" }, { "ID mesin", "Machine ID" },
   { "Server API", "API server" }, { "Kunci API", "API key" },
@@ -178,6 +181,10 @@ static const Tr TABLE[] = {
   { "ada pemeriksaan yang gagal", "a check failed" },
   { "PERHATIAN", "ATTENTION" }, { "jalan, tapi ada yang perlu dicek", "works, but needs a look" },
   { "SEHAT", "HEALTHY" }, { "koneksi dua arah baik", "two-way link is good" },
+  { "Koneksi BE", "Backend link" }, { "dtk lalu", "s ago" }, { "Set / server", "Set / server" }, { "terakhir OK", "last OK" }, { "gagal beruntun", "failures in a row" }, { "OK", "OK" }, { "Gagal", "Failed" },
+  { "Belum ada", "None yet" }, { "Belum ada (menunggu)", "None yet (waiting)" }, { "Belum ada (belum diatur)", "None yet (not set up)" },
+  { "401 secret salah", "401 wrong secret" }, { "403 mesin nonaktif", "403 machine disabled" }, { "404 tidak ditemukan", "404 not found" }, { "5xx server", "5xx server error" },
+  { "tidak ada koneksi", "no connection" }, { "tidak ada balasan baru", "no new reply" }, { "balasan tidak dikenal", "unexpected reply" },
   { "Koneksi serial", "Serial link" }, { "Ping ke relay", "Ping to relay" }, { "Ping dari relay", "Ping from relay" },
   { "Frame rusak", "Bad frames" }, { "Restart relay", "Relay restart" }, { "Frame relay", "Relay frames" }, { "Sensor MCU", "MCU sensor" },
   { "Uji ulang", "Test again" },
@@ -187,7 +194,8 @@ static const Tr TABLE[] = {
   { "gagal menyimpan pengaturan", "could not save settings" },
   { "Gagal: %s\nMencoba lagi nanti.", "Failed: %s\nWill retry later." },
   { "terbaru", "up to date" }, { "belum dicek", "not checked" }, { "OTA belum diatur", "OTA not set up" },
-  { "memeriksa pembaruan...", "checking for updates..." }, { "tersedia v%s", "v%s available" },
+  { "memeriksa pembaruan...", "checking for updates..." }, { "tersedia v%s", "v%s available" }, { "tersedia v%s, menunggu memori", "v%s available, waiting for memory" },
+  { "Menghubungkan ke server...", "Connecting to the server..." }, { "Mengunduh firmware...", "Downloading firmware..." }, { "Memverifikasi firmware...", "Verifying firmware..." }, { "Jangan matikan daya.", "Do not turn off the power." },
   { "mengunduh %u%%", "downloading %u%%" }, { "memverifikasi...", "verifying..." }, { "gagal: %s", "failed: %s" },
   { "manifest terlalu besar", "manifest too large" }, { "manifest tidak valid", "invalid manifest" },
   { "versi ditolak (gagal sebelumnya)", "version rejected (failed before)" }, { "perlu pembaruan bertahap", "stepwise update needed" },

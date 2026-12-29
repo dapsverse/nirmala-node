@@ -8,6 +8,8 @@ class Preferences {
   void end() {}
   bool isKey(const char *k) { return g_nvs.count(ns + "/" + k); }
   String getString(const char *k, const char *d = "") { auto i = g_nvs.find(ns + "/" + k); return String(i == g_nvs.end() ? d : i->second.c_str()); }
+  size_t getString(const char *k, char *out, size_t n) { auto i = g_nvs.find(ns + "/" + k); snprintf(out, n, "%s", i == g_nvs.end() ? "" : i->second.c_str()); return strlen(out); }
+  bool remove(const char *k) { return g_nvs.erase(ns + "/" + k) > 0; }
   void putString(const char *k, const char *v) { g_nvs[ns + "/" + k] = v; }
   bool getBool(const char *k, bool d = false) { auto i = g_nvs.find(ns + "/" + k); return i == g_nvs.end() ? d : i->second == "1"; }
   void putBool(const char *k, bool v) { g_nvs[ns + "/" + k] = v ? "1" : "0"; }

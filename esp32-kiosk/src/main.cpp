@@ -31,6 +31,10 @@
 #include "variant.h"
 #include "version.h"
 #include "ota.h"
+#include "ota_policy.h"
+#include "mapi_policy.h"
+#include "sys_reason.h"
+#include "cycle_abort.h"
 #if !KIOSK_DEMO
 #include "machine_api.h"
 #endif
@@ -40,6 +44,7 @@
 #define FW_LABEL FW_VERSION
 #endif
 #include "relay_link.h"
+#include "info_mem.h"
 #include "provision.h"
 #include "brand.h"
 #include <lvgl.h>
@@ -178,6 +183,7 @@ enum JobState : uint8_t { JS_FREE, JS_RUN, JS_DONE };      // JS_DONE = finished
 enum JobStep : uint8_t { ST_POWER, ST_GAP, ST_PLAY, ST_RUN };   // the machine's buttons: power on, wait, play, (the cycle runs), power off
 struct Job { JobState st; JobStep step; uint8_t opt; uint32_t stepAt, startMs, durMs, doneMs; char name[24]; char cmdId[40]; };   // name: kept so a new backend config never renames a running cycle; cmdId: the START command that began it
 static Job jobs[2];                                         // [0] wash, [1] dry
+#include "pzem_cycle.h"
 static bool anyJobRunning() { return jobs[0].st == JS_RUN || jobs[1].st == JS_RUN; }
 
 // ============================== SETTINGS (persisted in NVS) ==============================
@@ -503,6 +509,76 @@ static uint32_t jobElapsed(int k, uint32_t now) {
 static int jobRemainSec(int k, uint32_t now) { return (jobs[k].durMs - jobElapsed(k, now) + 999) / 1000; }
 static void jobsApplyRelays() { setRelays(jobs[0].st == JS_RUN, jobs[1].st == JS_RUN); }
 
+// ============================== power figures of a running cycle (pzem_cycle.h, pzem_config.h) ==============================
+static pzem::Agg pwrAgg[2];                // [0] wash, [1] dry: aggregates of the running cycle (a few bytes, no per-sample arrays)
+static pzem::Idle pwrIdle[2];
+static bool pwrEnd[2];                     // PZEM_END_DETECT: the machine stopped by itself (always false when the flag is 0)
+static uint32_t pwrLogAt[2], pwrPollAt;
+static uint8_t pwrPollNext;
+
+// A fresh, valid reading of machine k's meter, or false (link down, meter silent, old or absurd value).
+static bool pwrRead(int k, uint32_t now, uint32_t maxAgeMs, pzem::Sample *s) {
+  if (!(rl.up && rl.helloOk)) return false;
+  const RlMeter &m = rlMeters[k];
+  if (!pzem::fresh(m.live, m.atMs, m.deciwatts, now, maxAgeMs)) return false;
+  s->dw = m.deciwatts; s->ma = m.milliamps; s->wh = m.wattHours;
+  return true;
+}
+static void pwrAddStart(int k, char *d, size_t cap, uint32_t now) {   // cycle_started: {w, ma, wh} added to the event's data
+  pzem::Sample s;
+  char f[64];
+  if (pwrRead(k, now, PZEM_START_STALE_MS, &s) && pzem::startFrag(f, sizeof f, s)) pzem::appendFrag(d, cap, f);
+}
+static void pwrAddEnd(int k, char *d, size_t cap) {                   // cycle_done / cycle_aborted: {avg_w, peak_w, end_w, wh_used, samples, run_s}
+  char f[112];
+  uint32_t runS = (uint32_t)((millis() - pwrAgg[k].startMs) / 1000UL);
+  if (pzem::endFrag(f, sizeof f, pwrAgg[k], runS)) pzem::appendFrag(d, cap, f);
+}
+// Ask the meters: one question per PZEM_POLL_MS (the relay test page does the same every 600 ms), only for machines in use; slowly for idle ones.
+// rlMeterAsk() is one short serial write; the answer arrives in rlTick().
+static void pwrPoll(uint32_t now) {
+  if (!rl.helloOk || curScr == SC_RTEST || rlHealthBusy()) return;    // the installer pages do their own asking
+  bool run[2] = { jobs[0].st == JS_RUN, jobs[1].st == JS_RUN };
+  uint32_t every = (run[0] || run[1]) ? PZEM_POLL_MS : PZEM_IDLE_POLL_MS;
+  if (!every || (int32_t)(now - pwrPollAt) < 0) return;
+  pwrPollAt = now + every;
+  for (int i = 0; i < 2; i++) {
+    int k = (pwrPollNext + i) & 1;
+    if ((run[0] || run[1]) && !run[k]) continue;
+    pwrPollNext = (uint8_t)((k + 1) & 1);
+    rlMeterAsk((uint8_t)(k + 1));
+    return;
+  }
+}
+static void pwrTick(uint32_t now) {
+  pwrPoll(now);
+  for (int k = 0; k < 2; k++) {
+    bool running = jobs[k].st == JS_RUN && jobs[k].step == ST_RUN;
+    if (!running) { pwrAgg[k].active = false; pwrEnd[k] = false; pzem::idleReset(pwrIdle[k]); continue; }
+    if (!pwrAgg[k].active) { pzem::reset(pwrAgg[k], now); pzem::idleReset(pwrIdle[k]); pwrLogAt[k] = now + PZEM_LOG_MS; }
+    pzem::Sample s = {};
+    bool ok = pwrRead(k, now, PZEM_STALE_MS, &s);
+    if (ok) pzem::add(pwrAgg[k], s, rlMeters[k].atMs);
+#if PZEM_END_DETECT
+    bool allowed = k == 0 || PZEM_END_DETECT_DRYER;
+    if (allowed && !pwrEnd[k] && pzem::endDecision(pwrIdle[k], ok, s.dw, (uint32_t)jobElapsed(k, now), now, pzem::idleDwDefault(), PZEM_IDLE_MIN * 60000UL, PZEM_MIN_RUN_MIN * 60000UL)) {
+      pwrEnd[k] = true;
+      Serial.printf("PWR %s idle-end\n", k ? "dry" : "wash");
+    }
+#endif
+    if ((int32_t)(now - pwrLogAt[k]) >= 0) {
+      pwrLogAt[k] = now + PZEM_LOG_MS;
+      const pzem::Agg &a = pwrAgg[k];
+      if (ok && a.n) {
+        char w[16], avg[16], pk[16];
+        pzem::fmtDw(w, sizeof w, s.dw); pzem::fmtDw(avg, sizeof avg, pzem::avgDw(a)); pzem::fmtDw(pk, sizeof pk, a.peakDw);
+        Serial.printf("PWR %s w=%s ma=%lu avg=%s peak=%s wh=%lu\n", k ? "dry" : "wash", w, (unsigned long)s.ma, avg, pk, (unsigned long)a.whAcc);
+      } else Serial.printf("PWR %s no-data\n", k ? "dry" : "wash");
+    }
+  }
+}
+
+
 // ---- the machines' buttons ------------------------------------------------------------------------------------------
 // Each machine has two buttons, wired to two relays that are only ever PRESSED for one second (the channels are named just below). A cycle is: press power, wait, press play,
 // (the machine runs for the program's minutes), then press play/pause (it pauses), wait, press power. The machine's own program is 45 minutes, so a shorter one
@@ -617,28 +693,9 @@ static void jobSave(int k, uint32_t now) {
   Preferences p;
   if (!p.begin("jobs", false)) return;
   char key[3] = { 'j', (char)('0' + k), 0 }, v[96];
-  if (jobs[k].st == JS_RUN)
-    snprintf(v, sizeof v, "2|%lu|%lu|%s|%s", (unsigned long)((jobs[k].durMs - jobElapsed(k, now)) / 1000), (unsigned long)(jobs[k].durMs / 1000), jobs[k].cmdId, jobs[k].name);
-  else v[0] = 0;
+  cabort::jobEncode(v, sizeof v, jobs[k].st == JS_RUN, (unsigned long)((jobs[k].durMs - jobElapsed(k, now)) / 1000), (unsigned long)(jobs[k].durMs / 1000), jobs[k].cmdId, jobs[k].name);
   if (p.getString(key, "") != String(v)) p.putString(key, v);
   p.end();
-}
-static bool jobParse(const char *s, unsigned long *left, unsigned long *total, char *id, size_t idCap, char *name, size_t nameCap) {
-  char *e;
-  if (strncmp(s, "2|", 2)) return false;
-  s += 2;
-  *left = strtoul(s, &e, 10);
-  if (e == s || *e != '|') return false;
-  s = e + 1;
-  *total = strtoul(s, &e, 10);
-  if (e == s || *e != '|') return false;
-  s = e + 1;
-  const char *bar = strchr(s, '|');
-  if (!bar || (size_t)(bar - s) >= idCap) return false;
-  memcpy(id, s, (size_t)(bar - s));
-  id[bar - s] = 0;
-  strlcpy(name, bar + 1, nameCap);
-  return true;
 }
 static void jobsRestore() {
   Preferences p;
@@ -648,7 +705,7 @@ static void jobsRestore() {
     String v = p.getString(key, "");
     unsigned long left = 0, total = 0;
     char id[40], name[24];
-    if (!jobParse(v.c_str(), &left, &total, id, sizeof id, name, sizeof name) || left == 0 || left > 8UL * 3600 || total < left || total > 8UL * 3600) continue;
+    if (!cabort::jobRestorable(v.c_str(), &left, &total, id, sizeof id, name, sizeof name)) continue;
     jobs[k].opt = 0;
     strlcpy(jobs[k].name, name, sizeof jobs[k].name);
     strlcpy(jobs[k].cmdId, id, sizeof jobs[k].cmdId);
@@ -768,11 +825,23 @@ static void backendReject(const MapiCmd &c, const char *why) {
   Serial.printf("CMD %s for the %s refused: %s\n", c.type, c.role ? "dryer" : "washer", why);
 }
 
+static bool jobAbort(int k, cabort::Reason why);
+
 // One command from the backend. true = dealt with (it is answered and leaves the queue); false = cannot run yet, ask again at the next tick.
 // A START the customer has paid for is never refused for a reason that passes (the money is not refunded when the machine refuses): it waits.
 static bool backendCommand(const MapiCmd &c, uint32_t now) {
   int k = c.role;
   bool paid = !strcmp(c.source, "kiosk_payment");
+  if (!strcmp(c.type, "STOP")) {                             // end the cycle of this machine; idle machine or a STOP seen before: answer done, change nothing
+    uint32_t epS = mapiEpoch();
+    switch (cabort::stopPlan(jobs[k].st == JS_RUN, seenHas(c.id), c.expiresAt && epS && epS >= c.expiresAt)) {
+      case cabort::SP_REJECT_EXPIRED: backendReject(c, "expired"); return true;
+      case cabort::SP_ABORT: jobAbort(k, cabort::R_BACKEND_STOP); seenAdd(c.id); break;
+      default: break;
+    }
+    mapiAck(k, c.id, "done", NULL);
+    return true;
+  }
   if (strcmp(c.type, "START")) { backendReject(c, "unsupported"); return true; }
   if (seenHas(c.id)) {                                       // delivered again: answer again, run nothing
     mapiAck(k, c.id, "started", NULL);
@@ -801,9 +870,10 @@ static bool backendCommand(const MapiCmd &c, uint32_t now) {
   jobBegin(k, name, minutes, c.id);
   seenAdd(c.id);
   mapiAck(k, c.id, "started", NULL);
-  char d[96];
+  char d[112];
   if (safeToken(c.programId)) snprintf(d, sizeof d, "{\"program_id\":\"%s\",\"minutes\":%lu}", c.programId, (unsigned long)minutes);
   else snprintf(d, sizeof d, "{\"minutes\":%lu}", (unsigned long)minutes);
+  pwrAddStart(k, d, sizeof d, now);                       // the meter's instant reading, when there is a recent one
   mapiEvent(k, "cycle_started", c.id, d);
   return true;
 }
@@ -816,18 +886,57 @@ static void backendPump(uint32_t now) {
 }
 static void backendJobDone(int k) {                          // the cycle ran its time: tell the backend (the commands's answer, then the event)
   if (jobs[k].cmdId[0]) mapiAck(k, jobs[k].cmdId, "done", NULL);
-  char d[40];
+  char d[112];
   snprintf(d, sizeof d, "{\"minutes\":%lu}", (unsigned long)(jobs[k].durMs / 60000UL));
+  pwrAddEnd(k, d, sizeof d);
   mapiEvent(k, "cycle_done", jobs[k].cmdId, d);
+}
+// A cycle that ends without finishing (the "Akhiri siklus" button, the STOP command), with the power figures. The START command is not answered "done": the machine did not finish it.
+static void backendJobAborted(int k, cabort::Reason why) {
+  char d[112];
+  snprintf(d, sizeof d, "{\"minutes\":%lu,\"reason\":\"%s\"}", (unsigned long)(jobs[k].durMs / 60000UL), cabort::reasonText(why));
+  pwrAddEnd(k, d, sizeof d);
+  mapiEvent(k, "cycle_aborted", jobs[k].cmdId, d);
 }
 static void backendBoot() {                                  // cycles that go on after a restart
   for (int k = 0; k < 2; k++) if (jobs[k].st == JS_RUN) mapiEvent(k, "power_restored", jobs[k].cmdId, NULL);
 }
 #endif
 
+// End the running cycle of machine k now (the "Akhiri siklus" button, the STOP command). false = nothing was running.
+// Reuses the end of a normal cycle on the kiosk side: the stored cycle goes (a restart must not bring it back), the direct relay pins are released, the screens go idle.
+// It does NOT press the machine's power or play button and does not talk to the relay controller (offStage stays as it is): the kiosk cannot tell what state the machine is in,
+// and a press on the power button of a machine that is already off would switch it ON. The admin is told to look at the machine.
+static void showScreen(Scr id);
+static bool jobAbort(int k, cabort::Reason why) {
+  if (jobs[k].st != JS_RUN) return false;
+  uint32_t now = millis();
+  Serial.printf("CYCLE: abort %s reason=%s\n", k ? "dry" : "wash", cabort::reasonText(why));
+#if !KIOSK_DEMO
+  backendJobAborted(k, why);                                // before the job is cleared: it needs the id of the START command and the length
+#endif
+  jobs[k].st = JS_FREE;
+  jobs[k].step = ST_POWER;
+  jobs[k].cmdId[0] = 0;
+  pwrEnd[k] = false;
+  jobSave(k, now);                                          // not running: stores "", so the cycle is not resumed after a restart
+  {
+    Preferences p;                                          // make sure: read it back, remove the key if anything is left
+    if (p.begin("jobs", false)) {
+      char key[3] = { 'j', (char)('0' + k), 0 };
+      if (p.getString(key, "").length()) { p.remove(key); Serial.println("CYCLE: stored cycle removed"); }
+      p.end();
+    }
+  }
+  jobsApplyRelays();
+  if (curScr == SC_RUN && svc == k) showScreen(SC_IDLE);
+  return true;
+}
+
 // Runs from the 100 ms app timer, before any screen logic, so cycle timing never depends on the UI.
 static void jobsTick(uint32_t now) {
   static uint32_t lastSave = 0;
+  pwrTick(now);                                             // power figures of the running cycles (never blocks, never changes a cycle unless PZEM_END_DETECT)
   for (int k = 0; k < 2; k++) {
     if (jobs[k].st == JS_RUN && jobs[k].step != ST_RUN) {   // starting: the clock waits until the play button is pressed
       jobs[k].startMs = now;
@@ -839,10 +948,11 @@ static void jobsTick(uint32_t now) {
         if (pulseTry(btnPlay(k), now)) { jobs[k].step = ST_RUN; jobs[k].startMs = now; jobSave(k, now); Serial.printf("JOB %s running\n", k ? "dry" : "wash"); }
       }
     }
-    if (jobs[k].st == JS_RUN && jobs[k].step == ST_RUN && jobElapsed(k, now) >= jobs[k].durMs) {
+    if (jobs[k].st == JS_RUN && jobs[k].step == ST_RUN && (jobElapsed(k, now) >= jobs[k].durMs || pwrEnd[k])) {
       jobs[k].st = JS_DONE;
       jobs[k].doneMs = now;
-      offStage[k] = jobs[k].durMs < PAUSE_BELOW_MS ? OFF_PAUSE : OFF_POWER;   // saved first: after a restart the buttons are still pressed, never forgotten
+      // a machine that stopped by itself (pwrEnd) is only powered off: a press on play/pause could start it again
+      offStage[k] = (jobs[k].durMs < PAUSE_BELOW_MS && !pwrEnd[k]) ? OFF_PAUSE : OFF_POWER;   // saved first: after a restart the buttons are still pressed, never forgotten
       offGapAt[k] = 0;
       offFlagSave(k);
 #if !KIOSK_DEMO
@@ -852,6 +962,7 @@ static void jobsTick(uint32_t now) {
       jobsApplyRelays();
       ledFlash(LC_GREEN, 5);
       Serial.printf("JOB %s finished\n", k ? "dry" : "wash");
+      pwrEnd[k] = false;
     } else if (jobs[k].st == JS_DONE && now - jobs[k].doneMs > 1800000UL) {
       jobs[k].st = JS_FREE;                                 // nobody collected: free the slot after 30 min
     }
@@ -1580,7 +1691,8 @@ static lv_obj_t *payArc, *payTime;
 static uint32_t payAmount = 0;                   // what the backend asked to be paid (the success page shows it again)
 static bool payStarted = false;                  // the client has taken the order
 static uint32_t payRev = 0, payBeginMs = 0, payFailAt = 0, payTotalS = 0;
-static lv_obj_t *payQrObj, *payMsg, *payAmtLbl;
+static lv_obj_t *payQrObj, *payMsg, *payAmtLbl, *paySpin, *payRetry;
+static void evtPayRetry(lv_event_t *);
 #endif
 #if KIOSK_DEMO
 
@@ -1624,7 +1736,16 @@ static lv_obj_t *buildPay() {
   lv_label_set_long_mode(payMsg, LV_LABEL_LONG_WRAP);
   lv_obj_set_width(payMsg, 176);
   lv_obj_set_style_text_align(payMsg, LV_TEXT_ALIGN_CENTER, 0);
-  lv_obj_center(payMsg);
+  lv_obj_align(payMsg, LV_ALIGN_CENTER, 0, 36);
+  paySpin = lv_spinner_create(card, 1000, 70);                          // the page never looks frozen while the code is made
+  lv_obj_set_size(paySpin, 60, 60);
+  lv_obj_align(paySpin, LV_ALIGN_CENTER, 0, -30);
+  lv_obj_set_style_arc_width(paySpin, 6, LV_PART_MAIN);
+  lv_obj_set_style_arc_width(paySpin, 6, LV_PART_INDICATOR);
+  lv_obj_set_style_arc_color(paySpin, lv_color_hex(0xDDE6EA), LV_PART_MAIN);
+  lv_obj_set_style_arc_color(paySpin, C_BLUE, LV_PART_INDICATOR);
+  payRetry = mkPill(card, "Coba lagi", 34, 148, 140, 42, C_NAVY, C_WHITE, &f_fredoka_20, evtPayRetry, NULL);
+  lv_obj_add_flag(payRetry, LV_OBJ_FLAG_HIDDEN);
 #endif
   lv_obj_t *scan = mkBox(card, 8, 12, 192, 5, C_TEAL, 2);
   animStart(scan, posYCb, 10, 190, 1500, 0, true, 1500);
@@ -1693,21 +1814,41 @@ static const char *payErrText(uint8_t e) {
     default:               return "Pembayaran gagal";
   }
 }
-static void payShowMsg(const char *txt, bool bad) {
+// A message in the QR card: with the spinner while something is going on, in red (and with the "try again" button when retry) when it failed.
+static void payShowMsg(const char *txt, bool bad, bool retry = false) {
   lv_label_set_text(payMsg, txt);
   lv_obj_set_style_text_color(payMsg, bad ? lv_color_hex(0xB3261E) : C_NAVY, 0);
-  lv_obj_center(payMsg);
+  lv_obj_align(payMsg, LV_ALIGN_CENTER, 0, bad ? (retry ? -30 : 0) : 36);
   lv_obj_clear_flag(payMsg, LV_OBJ_FLAG_HIDDEN);
   lv_obj_add_flag(payQrObj, LV_OBJ_FLAG_HIDDEN);
+  if (bad) lv_obj_add_flag(paySpin, LV_OBJ_FLAG_HIDDEN); else lv_obj_clear_flag(paySpin, LV_OBJ_FLAG_HIDDEN);
+  if (retry) lv_obj_clear_flag(payRetry, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(payRetry, LV_OBJ_FLAG_HIDDEN);
 }
+// Which failures are worth another try from the same page (a network or server hiccup, a machine reserved for a few minutes); the others (machine running, expired, cancelled,
+// refused credentials, program switched off) end the page as before.
+static bool payRetryable(uint8_t e) { return e == ME_OFFLINE || e == ME_FAILED || e == ME_GATEWAY || e == ME_RESERVED; }
+static void payShowQr() { lv_obj_add_flag(paySpin, LV_OBJ_FLAG_HIDDEN); lv_obj_add_flag(payRetry, LV_OBJ_FLAG_HIDDEN); }
+static void evtPayRetry(lv_event_t *) {
+  if (curScr != SC_PAY) return;
+  Serial.println("PAY: customer pressed try again");
+  mapiPayCancel();                                                     // a stuck order of the first try (the worker ends it) ...
+  mapiPayForget();
+  payStarted = false;                                                  // ... and payTick() takes a new one as soon as the client is free
+  payFailAt = 0;
+  payBeginMs = millis();
+  payRev = 0xFFFFFFFFu;
+  payShowMsg("Membuat kode QR...", false);
+}
+#define PAY_CREATE_MAX_MS  45000UL      // making the order should take seconds; after this the page offers "try again"
+#define PAY_RETRY_PAGE_MS   45000UL      // a failed page with its button stays this long, then the kiosk goes back to the menu by itself
 static bool payWaiting(int k) { return curScr == SC_PAY && svc == k && payStarted && !payFailAt; }
 static void payTick(uint32_t now) {
   if (!payStarted) {                                                  // the order before may still be cancelling: start as soon as the client is free
     if (mapiPayStart(svc, pick, payOpt.id, payOpt.amount)) { payStarted = true; payBeginMs = now; payRev = 0xFFFFFFFFu; }
-    else if (now - payBeginMs > 12000UL && !payFailAt) { payFailAt = now; payShowMsg("Pembayaran gagal", true); ledFlash(LC_RED, 2); }
+    else if (now - payBeginMs > 12000UL && !payFailAt) { payFailAt = now; payShowMsg("Gagal, coba lagi", true, true); ledFlash(LC_RED, 2); }
   }
   if (!payStarted) {
-    if (payFailAt && now - payFailAt > 3500UL) showScreen(SC_CYCLE);
+    if (payFailAt && now - payFailAt > PAY_RETRY_PAGE_MS) showScreen(SC_CYCLE);
     return;
   }
   MapiPay p;
@@ -1721,18 +1862,28 @@ static void payTick(uint32_t now) {
       lv_label_set_text(payAmtLbl, rpText(rp, sizeof rp, payAmount));
     }
     if (p.state == MPAY_PENDING && p.qr[0]) {
+      uint32_t tq = millis();
       lv_qrcode_update(payQrObj, p.qr, strlen(p.qr));
       lv_obj_clear_flag(payQrObj, LV_OBJ_FLAG_HIDDEN);
       lv_obj_add_flag(payMsg, LV_OBJ_FLAG_HIDDEN);
+      payShowQr();
+      Serial.printf("PAY: QR drawn in %lu ms (heap free %u, blk %u)\n", (unsigned long)(millis() - tq), (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap());
     } else if (p.state == MPAY_FAILED) {
       payFailAt = now;
-      payShowMsg(payErrText(p.err), true);
+      payShowMsg(payRetryable(p.err) ? "Gagal, coba lagi" : payErrText(p.err), true, payRetryable(p.err));
+      Serial.printf("PAY: failed, error %d after %lu ms\n", (int)p.err, (unsigned long)(now - payBeginMs));
       ledFlash(LC_RED, 2);
     } else if (p.state != MPAY_PENDING) {
       payShowMsg("Membuat kode QR...", false);
     }
   }
-  if (p.state == MPAY_FAILED && payFailAt && now - payFailAt > 3500UL) {
+  if (p.state == MPAY_CREATING && now - payBeginMs > PAY_CREATE_MAX_MS && !payFailAt) {      // the worker ends a call after about 20 s; this is the page's own last word
+    mapiPayCancel();
+    payFailAt = now;
+    payShowMsg("Gagal, coba lagi", true, true);
+    ledFlash(LC_RED, 2);
+  }
+  if (payFailAt && now - payFailAt > (payRetryable(p.err) || p.state == MPAY_CREATING ? PAY_RETRY_PAGE_MS : 3500UL) && (p.state == MPAY_FAILED || p.state == MPAY_CREATING)) {
     bool expired = p.err == ME_EXPIRED;
     mapiPayForget();
     showScreen(expired ? SC_IDLE : SC_CYCLE);
@@ -2585,6 +2736,49 @@ static lv_obj_t *setBrightLbl, *setResetLbl, *setWebLbl;
 #endif
 static bool resetArmed = false;
 
+// "Akhiri siklus": admin page (behind the PIN), one row per machine, two taps. States: 0 normal, 1 armed (tap again), 2 working, 3 result.
+static lv_obj_t *setEndLbl[2];
+static uint8_t endState[2], endResult[2];
+static uint32_t endUntil[2];
+static void endRefresh(int k) {
+  if (curScr != SC_SETTINGS || !setEndLbl[k]) return;
+  const char *t; lv_color_t col = C_MUTED;
+  if (endState[k] == 1) { t = "Tap lagi untuk konfirmasi!"; col = lv_color_hex(0xFF6B6B); }
+  else if (endState[k] == 2) { t = "Mengakhiri..."; col = C_TXT; }
+  else if (endState[k] == 3) { t = endResult[k] ? "Siklus diakhiri. Periksa mesin secara fisik!" : "Tidak ada siklus yang berjalan"; col = endResult[k] ? C_MINT : C_MUTED; }
+  else t = jobs[k].st == JS_RUN ? "berjalan · tap untuk mengakhiri" : "tidak ada siklus";
+  if (strcmp(lv_label_get_text(setEndLbl[k]), tr(t))) lv_label_set_text(setEndLbl[k], t);
+  lv_obj_set_style_text_color(setEndLbl[k], col, 0);
+}
+static void endTick(uint32_t now) {
+  for (int k = 0; k < 2; k++) {
+    if ((endState[k] == 1 || endState[k] == 3) && (int32_t)(now - endUntil[k]) >= 0) endState[k] = 0;
+    endRefresh(k);
+  }
+}
+static void endDoCb(lv_timer_t *t) {                         // one beat after the label says "Mengakhiri...": the page is never frozen
+  int k = (int)(intptr_t)t->user_data;
+  endResult[k] = jobAbort(k, cabort::R_MANUAL_LOCAL) ? 1 : 0;
+  endState[k] = 3;
+  endUntil[k] = millis() + (endResult[k] ? 20000UL : 4000UL);
+  endRefresh(k);
+}
+static void evtEndK(int k) {
+  if (endState[k] == 2) return;
+  if (endState[k] != 1) {
+    if (jobs[k].st != JS_RUN) { endResult[k] = 0; endState[k] = 3; endUntil[k] = millis() + 4000UL; }
+    else { endState[k] = 1; endUntil[k] = millis() + 4000UL; }
+    endRefresh(k);
+    return;
+  }
+  endState[k] = 2;
+  endRefresh(k);
+  lv_timer_t *t = lv_timer_create(endDoCb, 60, (void *)(intptr_t)k);
+  lv_timer_set_repeat_count(t, 1);
+}
+static void evtEndWash(lv_event_t *) { evtEndK(0); }
+static void evtEndDry(lv_event_t *) { evtEndK(1); }
+
 static void onCfgSaved() { updateMachineName(); saveCfg(); }
 
 // device info card: owner / machine ID / server API / API key come from the web form;
@@ -2669,10 +2863,10 @@ static void evtReset(lv_event_t *) {
     prefs.end();
     if (spiffsOk) SPIFFS.remove("/cfg.bak");
     delay(100);
-    ESP.restart();
+    sysRestart("factory reset (settings page)");
   }
 }
-static void evtRestart(lv_event_t *) { ESP.restart(); }
+static void evtRestart(lv_event_t *) { sysRestart("restart button (settings page)"); }
 
 static lv_obj_t *mkRow(lv_obj_t *p, int y, int h, const char *icon, const char *title, lv_color_t iconCol,
                        lv_event_cb_t cb, lv_obj_t **valueOut) {
@@ -2716,6 +2910,13 @@ static lv_obj_t *buildSettings() {
   mkRow(list, y, 60, LV_SYMBOL_KEYBOARD, "PIN admin", C_ORANGE, evtSetPin, &setVal[1]); y += 68;
   mkRow(list, y, 60, LV_SYMBOL_CHARGE, "Kesehatan relay", C_MINT, evtSetHealth, &setVal[4]);   y += 68;
   mkRow(list, y, 60, LV_SYMBOL_SETTINGS, "Tes relay", C_BLUE, evtSetRelay, &setVal[2]);   y += 68;
+  for (int k = 0; k < 2; k++) {                                                // end a cycle that is still shown running (the machine was stopped by hand)
+    mkRow(list, y, 72, LV_SYMBOL_STOP, k ? "Akhiri siklus kering" : "Akhiri siklus cuci", lv_color_hex(0xFF6B6B), k ? evtEndDry : evtEndWash, &setEndLbl[k]);
+    lv_label_set_long_mode(setEndLbl[k], LV_LABEL_LONG_WRAP);
+    lv_obj_set_size(setEndLbl[k], 188, 36);
+    if (endState[k] == 1 || endState[k] == 2) endState[k] = 0;
+    y += 80;
+  }
 
   // brightness slider row
   lv_obj_t *br = mkRow(list, y, 80, LV_SYMBOL_IMAGE, "Kecerahan layar", C_LIGHT, NULL, NULL);
@@ -2763,6 +2964,7 @@ static lv_obj_t *buildSettings() {
   y += 68;
   resetArmed = false;
   settingsRefresh();
+  endRefresh(0); endRefresh(1);
   mkBox(list, 0, y + 8, 4, 4, C_NAVY, 0);                                      // scroll end spacer
   lv_obj_set_style_bg_opa(lv_obj_get_child(list, lv_obj_get_child_cnt(list) - 1), LV_OPA_TRANSP, 0);
   return s;
@@ -2774,6 +2976,7 @@ enum InfoRow { IR_OWNER, IR_OWNERID, IR_MID, IR_API, IR_KEY,
                IR_SSID, IR_WSTAT, IR_IP, IR_MAC, IR_HOST,
 #if !KIOSK_DEMO
                IR_SRV,
+               IR_BEW, IR_BED, IR_BESET,
 #endif
                IR_FWV, IR_OTAST, IR_LAST, IR_BUILD, IR_PART, IR_OTAURL,
                IR_RLST, IR_RLRST, IR_RLFR, IR_RLCMD, IR_RLUP, IR_RLMASK,
@@ -2789,6 +2992,7 @@ static const InfoDef INFO_DEF[IR_COUNT] = {
   { "Jaringan", "Wi-Fi", 24 }, { NULL, "Status", 24 }, { NULL, "Alamat IP", 24 }, { NULL, "MAC", 24 }, { NULL, "Form web", 44 },
 #if !KIOSK_DEMO
   { NULL, "Backend", 44 },
+  { "Koneksi BE", "Mesin cuci", 44 }, { NULL, "Pengering", 44 }, { NULL, "Set / server", 44 },
 #endif
   { "Firmware", "Versi", 24 }, { NULL, "Pembaruan", 44 }, { NULL, "Update terakhir", 44 }, { NULL, "Build", 24 }, { NULL, "Partisi", 24 }, { NULL, "URL OTA", 62 },
   { "Kontroler relay", "Status", 24 }, { NULL, "Restart", 24 }, { NULL, "Frame", 24 }, { NULL, "Cmd gagal", 24 }, { NULL, "Uptime", 24 }, { NULL, "Relay aktif", 24 },
@@ -2801,10 +3005,35 @@ static const InfoDef INFO_DEF[IR_COUNT] = {
 };
 static lv_obj_t *infoList, *infoVal[IR_COUNT], *infoBtnLbl;
 
-static void infoSet(InfoRow r, const char *t) { if (strcmp(lv_label_get_text(infoVal[r]), tr(t))) lv_label_set_text(infoVal[r], t); }
+static bool infoPoolOk = true;      // false while LVGL's pool is nearly full (see info_mem.h): the texts are left as they are
+static bool infoPoolRoomForText() {
+  lv_mem_monitor_t mon;
+  lv_mem_monitor(&mon);
+  bool ok = infoMemTextFits(mon.free_biggest_size);
+  if (ok != infoPoolOk) { infoPoolOk = ok; Serial.printf("INFO: LVGL pool %s (largest free block %u B)\n", ok ? "has room again" : "nearly full, not updating texts", (unsigned)mon.free_biggest_size); }
+  return ok;
+}
+static void infoSet(InfoRow r, const char *t) { if (infoVal[r] && strcmp(lv_label_get_text(infoVal[r]), tr(t))) lv_label_set_text(infoVal[r], t); }
+#if !KIOSK_DEMO
+// One machine's heartbeat health: "OK" / "Gagal: reason" / "Belum ada", then the last good one and the failures in a row.
+static void infoBeLink(InfoRow row, int role) {
+  if (!infoVal[row]) return;
+  MapiLinkInfo li = mapiLinkInfo(role);
+  MapiLinkView v = mapiLinkSummary(li);
+  char t[160], ago[24] = "-";
+  if (li.okAgoS != 0xFFFFFFFFu) snprintf(ago, sizeof ago, "%lu %s", (unsigned long)li.okAgoS, tr("dtk lalu"));
+  const char *head = v.state == ML_OK ? "OK" : (v.state == ML_FAIL ? "Gagal" : "Belum ada");
+  if (v.state == ML_FAIL) snprintf(t, sizeof t, "%s: %s\n%s: %s · %s: %u", tr(head), tr(mapiLinkReasonText(v.reason)), tr("terakhir OK"), ago, tr("gagal beruntun"), (unsigned)li.failStreak);
+  else if (v.state == ML_OK) snprintf(t, sizeof t, "%s\n%s: %s · %s: %u", tr(head), tr("terakhir OK"), ago, tr("gagal beruntun"), (unsigned)li.failStreak);
+  else snprintf(t, sizeof t, "%s", tr(li.ready ? "Belum ada (menunggu)" : "Belum ada (belum diatur)"));
+  if (strcmp(lv_label_get_text(infoVal[row]), t)) lv_label_set_text(infoVal[row], t);
+  lv_obj_set_style_text_color(infoVal[row], v.state == ML_OK ? C_MINT : (v.state == ML_FAIL ? lv_color_hex(0xFF6B6B) : C_MUTED), 0);
+}
+#endif
 
 static void infoRefresh() {
   if (!infoList) return;
+  if (!infoPoolRoomForText()) return;
   uint32_t now = millis();
   bool rv = infoRevealed();
   char t[200], u[64];
@@ -2826,6 +3055,12 @@ static void infoRefresh() {
     if (ms == MS_ONLINE) snprintf(t, sizeof t, "terhubung · %u+%u paket", mapiProgramCount(0), mapiProgramCount(1));
     else strlcpy(t, ms == MS_NOT_SET ? "belum diatur" : (ms == MS_AUTH ? "ditolak server" : "tidak terhubung"), sizeof t);
     infoSet(IR_SRV, t);
+    infoBeLink(IR_BEW, 0);
+    infoBeLink(IR_BED, 1);
+    char bh[64], bs[20];
+    mapiLinkTarget(bh, sizeof bh, bs, sizeof bs);
+    snprintf(t, sizeof t, "%s\n%s", bs[0] ? bs : "-", bh[0] ? bh : "-");
+    infoSet(IR_BESET, t);
   }
 #endif
   infoSet(IR_FWV, "v" FW_LABEL);
@@ -2859,11 +3094,20 @@ static void infoRefresh() {
   infoSet(IR_DEMO, cfg.demo ? "aktif, 1 dtk = 1 mnt" : "mati (durasi asli)");
 #endif
   snprintf(t, sizeof t, "%d%%", cfg.bright); infoSet(IR_BRIGHT, t);
-  lv_label_set_text(infoBtnLbl, rv ? "Sembunyikan data sensitif" : "Tampilkan data sensitif (PIN)");
-  lv_obj_center(infoBtnLbl);
+  if (infoBtnLbl) lv_label_set_text(infoBtnLbl, rv ? "Sembunyikan data sensitif" : "Tampilkan data sensitif (PIN)");
+  if (infoBtnLbl) lv_obj_center(infoBtnLbl);
 }
 
 static lv_obj_t *buildInfo() {
+  uint32_t t0 = millis();
+  {
+    lv_mem_monitor_t mon;
+    lv_mem_monitor(&mon);
+    Serial.printf("INFO: build start (LVGL pool %u of %u B free, largest block %u)\n", (unsigned)mon.free_size, (unsigned)mon.total_size, (unsigned)mon.free_biggest_size);
+  }
+  memset(infoVal, 0, sizeof infoVal);
+  infoBtnLbl = NULL;
+  infoPoolOk = true;
   lv_obj_t *s = mkScreen(C_NAVY);
   mkHeader(s, SC_SETTINGS, NULL);
   lv_obj_t *t = mkLbl(s, "Info perangkat", &f_fredoka_28, C_WHITE);           // 58..93
@@ -2879,8 +3123,15 @@ static lv_obj_t *buildInfo() {
   int y = 48;
   lv_obj_t *card = NULL;
   int cy = 0, cardTop = 0;
+  int built = 0;
   for (int i = 0; i < IR_COUNT; i++) {
     const InfoDef &d = INFO_DEF[i];
+    {
+      lv_mem_monitor_t mon;
+      lv_mem_monitor(&mon);
+      if (!infoMemRowFits(mon.free_biggest_size)) { Serial.printf("INFO: LVGL pool full, page cut after %d of %d rows (largest free block %u B)\n", built, (int)IR_COUNT, (unsigned)mon.free_biggest_size); break; }
+    }
+    built++;
     if (d.section) {
       if (card) { lv_obj_set_height(card, cy + 6); y = cardTop + cy + 6 + 8; }
       cardTop = y;
@@ -2900,11 +3151,16 @@ static lv_obj_t *buildInfo() {
     lv_obj_set_height(infoVal[i], d.h - 4);
     cy += d.h;
   }
-  lv_obj_set_height(card, cy + 6);
+  if (card) lv_obj_set_height(card, cy + 6);
   y = cardTop + cy + 6 + 8;
   lv_obj_t *sp = mkBox(infoList, 0, y + 8, 4, 4, C_NAVY, 0);                  // scroll end spacer
   lv_obj_set_style_bg_opa(sp, LV_OPA_TRANSP, 0);
   infoRefresh();
+  {
+    lv_mem_monitor_t mon;
+    lv_mem_monitor(&mon);
+    Serial.printf("INFO: build done in %lu ms, %d rows (LVGL pool peak %u of %u B, largest free block %u)\n", (unsigned long)(millis() - t0), built, (unsigned)mon.max_used, (unsigned)mon.total_size, (unsigned)mon.free_biggest_size);
+  }
   return s;
 }
 
@@ -3125,10 +3381,14 @@ static bool otaGate(uint32_t now) {
   if (anyJobRunning()) return false;   // never reboot in the middle of a paid cycle (also when forced)
   if (otaForceInstall) return true;
   if (now - lastActMs < 300000UL) return false;
-  if (ESP.getMaxAllocHeap() >= 60000) return true;      // room for the download's TLS session
+  if (otaHeapOk(ESP.getFreeHeap(), ESP.getMaxAllocHeap())) {   // room for the download's TLS session (ota_policy.h)
+    if (ota.msg[0]) ota.msg[0] = 0;
+    return true;
+  }
   otaMakeRoom();                                        // not yet: the Machine API connection lets go of its memory (it comes back after the update check)
+  strlcpy(ota.msg, "menunggu memori", sizeof ota.msg);  // the Info page says so
   static uint32_t said = 0;
-  if (now - said > 30000UL) { said = now; Serial.printf("OTA: waiting for memory (free %u, largest block %u)\n", (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap()); }
+  if (now - said > 30000UL) { said = now; Serial.printf("OTA: install waits for memory (free %u, largest block %u; needs free >= %lu and blk >= %lu)\n", (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap(), (unsigned long)OTA_MIN_FREE, (unsigned long)OTA_MIN_BLOCK); }
   return false;
 }
 static void startOtaFlow() {
@@ -3327,6 +3587,7 @@ static void backendTick(uint32_t now) {
     saveCfg();
     labelDirty = true;
   }
+  for (int k = 0; k < 2; k++) mapiSetRunCmd(k, jobs[k].st == JS_RUN ? jobs[k].cmdId : "");
   for (int k = 0; k < 2; k++)
     mapiSetState(k, jobs[k].st == JS_RUN ? "running" : (!controllerReady() ? "error" : (payWaiting(k) ? "awaiting_payment" : "idle")));
   mapiSuspend(otaNetBusy());           // an update check or download needs the memory of the connection
@@ -3351,12 +3612,30 @@ static void guardTick(uint32_t now) {
     Serial.printf("MEM heap free=%u min=%u blk=%u | lvgl %u%% used, peak %u of %u B | scr=%d\n", (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMinFreeHeap(),
                   (unsigned)ESP.getMaxAllocHeap(), (unsigned)mon.used_pct, (unsigned)mon.max_used, (unsigned)(mon.total_size), (int)curScr);
   }
+  // No memory left: a restart is the last resort, and never early in the middle of a cycle or a payment (those get ten times longer to recover).
   if (ESP.getFreeHeap() < 12000) {
     if (!lowSince) lowSince = now;
-    else if (now - lowSince > 20000UL) { Serial.println("MEM: no memory for 20 s, restarting"); delay(50); ESP.restart(); }
+    else {
+      bool busy = anyJobRunning()
+#if !KIOSK_DEMO
+                  || mapiPayOpen()
+#endif
+                  ;
+      if (now - lowSince > (busy ? 200000UL : 20000UL)) { Serial.printf("MEM: no memory for %u s, restarting\n", (unsigned)((now - lowSince) / 1000)); sysRestart("no free memory"); }
+    }
   } else lowSince = 0;
 #if !KIOSK_DEMO
-  if (mapiStalledMs() > 60000UL) { Serial.printf("API: a network call (%u: 1 connect, 2 send, 3 receive) has not returned for a minute, restarting\n", (unsigned)mapiStalledOp()); delay(50); ESP.restart(); }
+  // One network call that does not return (mbedtls / lwip hang): replace the network task only. The screens, the cycles and the payment page go on;
+  // a payment that was being created shows "try again". Restarting the whole kiosk is possible only after several useless replacements in a row,
+  // and never while a cycle runs or a payment is open (mapiRebootAllowed).
+  if (mapiStallDecide(mapiStalledMs()) == MSA_RESTART_WORKER) {
+    Serial.printf("API: a network call (%u: 1 connect, 2 send, 3 receive) has not returned for %u s: replacing the network task only (heap free %u, blk %u)\n",
+                  (unsigned)mapiStalledOp(), (unsigned)(mapiStalledMs() / 1000), (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap());
+    mapiRestartWorker();
+  }
+  static uint32_t rebootAsk = 0;
+  MapiRebootInput ri = { mapiRestartsInARow(), anyJobRunning(), mapiPayOpen(), now, rebootAsk };
+  if (mapiRebootAllowed(ri)) { rebootAsk = now ? now : 1; sysRestart("network task keeps hanging"); }
 #endif
 }
 
@@ -3419,6 +3698,11 @@ static void appTick(lv_timer_t *) {
           else if (now - otaErrAt > 6000) { otaErrAt = 0; otaAck(); showScreen(SC_IDLE); }
         } else if (otaStarted && ota.state == OTA_IDLE) {
           showScreen(SC_IDLE);
+        } else {                                       // one clear line per phase: no frozen-looking 0%
+          const char *phase = ota.state == OTA_VERIFYING ? "Memverifikasi firmware..." : (ota.progress == 0 ? "Menghubungkan ke server..." : "Mengunduh firmware...");
+          char m[112];
+          snprintf(m, sizeof m, "%s\n%s", tr(phase), tr("Jangan matikan daya."));
+          lv_label_set_text(otaMsg, m);
         }
       }
       break;
@@ -3460,6 +3744,7 @@ static void appTick(lv_timer_t *) {
         webShort(wt, sizeof wt);
         if (strcmp(lv_label_get_text(setWebLbl), tr(wt))) lv_label_set_text(setWebLbl, wt);
         lv_label_set_text(setVal[4], healthSummary());
+        endTick(now);
       }
       if (now - lastActMs > ADMIN_TIMEOUT_MS) showScreen(SC_IDLE);
       break;
@@ -3630,8 +3915,10 @@ static void debugKey(char c);
 #endif
 
 void setup() {
+  sysNvsInit();                    // the namespaces exist before anything reads them
   Serial.setRxBufferSize(1024);    // a settings frame from the web flasher is longer than the default 256 bytes while the screen is busy drawing
   Serial.begin(RELAY_LINK_BAUD);   // also the USB console: the serial monitor must use the same speed
+  sysBootReport();
   otaBoot();
   Serial.printf("FW %s running from %s\n", FW_VERSION, esp_ota_get_running_partition()->label);
   spiffsOk = SPIFFS.begin(true);
@@ -3679,7 +3966,7 @@ void setup() {
   lv_init();
   buf1 = (lv_color_t *)heap_caps_malloc(SCREEN_W * DRAW_LINES * sizeof(lv_color_t), MALLOC_CAP_DMA);
   buf2 = (lv_color_t *)heap_caps_malloc(SCREEN_W * DRAW_LINES * sizeof(lv_color_t), MALLOC_CAP_DMA);
-  if (!buf1 || !buf2) { Serial.println("FATAL: draw buffers"); delay(1000); ESP.restart(); }
+  if (!buf1 || !buf2) { Serial.println("FATAL: draw buffers"); delay(1000); sysRestart("no memory for the draw buffers"); }
   lv_disp_draw_buf_init(&drawBuf, buf1, buf2, SCREEN_W * DRAW_LINES);
   lv_disp_drv_init(&dispDrv);
   dispDrv.hor_res = SCREEN_W;
@@ -3761,7 +4048,7 @@ void loop() {
                              (unsigned long)(perfN * 1000UL / (now - perfLast)), (unsigned long)(perfPx / perfN / 1000),
                              (unsigned long)(perfHandlerUs / (perfLoops ? perfLoops : 1)), (unsigned long)perfHandlerMax,
                              (unsigned long)(perfWaitUs / perfN), (unsigned long)(perfLoops * 1000UL / (now - perfLast)));
-    Serial.printf("   flush cpu total=%luus/frame\n", (unsigned long)(perfFlushUs / perfN));
+    if (perfN) Serial.printf("   flush cpu total=%luus/frame\n", (unsigned long)(perfFlushUs / perfN));      // perfN is 0 when no frame was drawn in the window: dividing by it panicked (IntegerDivideByZero)
     perfN = perfT = perfPx = 0; perfFlushUs = 0; perfWaitUs = perfHandlerUs = perfHandlerMax = perfLoops = 0;
     perfLast = now;
   }

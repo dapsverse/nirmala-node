@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { HOME, saveLang, type Lang } from "@/lib/lang";
 import { useLang } from "@/lib/i18n";
 import { loadToken } from "@/lib/token";
+import { ADMIN_ENABLED } from "@/lib/features";
 import { ThemeToggle } from "./ThemeToggle";
 
 /* The top bar of every page: the logo (it is the link home), Flasher, Admin, the light / dark button and the ID | EN switch.
@@ -40,7 +41,7 @@ export function SiteNav() {
           </a>
           <nav className="nv-links" aria-label={t("Main menu", "Menu utama")}>
             <a href="/flasher" aria-current={current("flasher")}>Flasher</a>
-            <a href={signedIn ? "/dashboard" : "/login"} aria-current={current("admin")}>Admin</a>
+            {ADMIN_ENABLED && <a href={signedIn ? "/dashboard" : "/login"} aria-current={current("admin")}>Admin</a>}
           </nav>
           <div className="nv-tools">
             <ThemeToggle />

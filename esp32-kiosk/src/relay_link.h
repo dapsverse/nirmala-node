@@ -37,6 +37,7 @@ struct RlMeter {
   uint16_t decivolts;                     // 0.1 V
   uint32_t milliamps, deciwatts;          // 0.001 A, 0.1 W
   uint32_t wattHours;                     // total counted by the meter
+  uint32_t atMs;                          // millis() when this reading arrived (0 = none yet): the age of a reading, see pzem_config.h / pzem::fresh()
 };
 extern RlMeter rlMeters[2];               // [0] washer, [1] dryer, as last reported
 

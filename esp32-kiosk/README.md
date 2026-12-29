@@ -43,7 +43,7 @@ The same pages in English (the **EN** button on the first page):
 - **First page**: only the "Sentuh untuk mulai" button continues (touching elsewhere does nothing). The top right holds the **Wi-Fi sign** and the settings gear. The first page follows the light and dark theme like every other page.
 - **Wi-Fi sign** (firmware 1.7.0): at the top right of every page, four bars for the signal strength (RSSI: -55 dBm or better 4 bars, -65 3, -75 2, weaker 1) and dim bars with a red slash when there is no connection. It updates every second.
 - **Kiosk label** (1.7.0): the name at the top right of the pages is the kiosk's name from the backend (`machine.label` up to its first " - ": "Kiosk1 - Mesin Cuci" shows "Kiosk1"), kept in flash so it shows at once after a restart; "Mesin <id>" until the backend has answered once.
-- **Updates over the internet** (1.8.1): the install gate no longer waits for 80 KB of free heap (the Machine API connection keeps the heap near 70 KB); when the kiosk is idle and untouched for 5 minutes it asks that connection to close, waits for a 60 KB block, installs, and the connection comes back. The kiosk still needs an OTA URL (the flasher's "more" section) that points to a reachable `.../ota/manifest.json`.
+- **Updates over the internet** (1.8.1): the install gate no longer waits for 80 KB of free heap (the Machine API connection keeps the heap near 70 KB); when the kiosk is idle and untouched for 5 minutes it asks that connection to close, waits for 72 KB free and a 24 KB block (1.8.5; it was a 60 KB block before, see "OTA memory"), installs, and the connection comes back. The kiosk still needs an OTA URL (the flasher's "more" section) that points to a reachable `.../ota/manifest.json`.
 - **Never stuck** (1.8.0): nothing animated can hang a page change any more (instant swap, no flag that must be cleared). LVGL has its own fixed 24 KB memory pool (the network cannot starve the pages and the pages cannot starve the network; the serial log prints `MEM ...` every 30 s with the heap and the pool's peak) and its failing asserts no longer halt the CPU, so an out-of-memory error reboots the kiosk in a second instead of freezing it. No network for a minute makes the kiosk begin the Wi-Fi connection again, every minute; no free heap for 20 s, or a single network call of the backend task that does not return for a minute, restarts the kiosk; the task watchdog on the main loop (20 s) was already there. A running cycle resumes after any restart.
 - **Progress page** (1.7.0) names the process under the countdown: "Mencuci" / "Mengeringkan" ("Washing" / "Drying").
 - **Two languages**: an **ID | EN** toggle on the first page switches the whole kiosk (all pages, the PC web form and update messages) between Indonesian and English; the choice is saved and survives updates. All texts are in one table (`src/i18n.cpp`, `tr("indonesian text")` returns the English text); to add a language, add a column there.
@@ -154,6 +154,23 @@ change `LED_R_PIN`, `LED_G_PIN`, `LED_B_PIN`, `LED_ACTIVE_LOW` and `LED_LEVEL` (
   Alternatively use the self-hosted server in [`../ota-server`](../ota-server/README.md) (with its dashboard in [`../ota-dashboard`](../ota-dashboard/README.md)): the URL is then `https://<your-tunnel-host>/ota/manifest.json`.
   **Fleet mode:** when the URL ends in `/ota/manifest.json` (the self-hosted server), the kiosk also sends `X-Device-Id` (factory MAC), `X-Machine-Id` and `X-FW-Version` headers with every OTA request and a **heartbeat** (`POST .../ota/heartbeat`, every 5 minutes, about 300 bytes of JSON: firmware, uptime, free heap, Wi-Fi RSSI, reset reason, controller link, running cycles, current screen, OTA state). The server then offers firmware only to the nodes an admin picked, and the dashboard shows each node's health. No headers or heartbeats are sent to GitHub or any other URL. Needs firmware 1.3.0+; kiosks on older firmware must be flashed once over USB to join the fleet.
 - Not implemented yet: **firmware signing**. Add an ECDSA signature check before using this on machines in the field.
+
+### OTA memory (1.8.5): what a check and a download need
+
+**Estimate from field figures, not proved on a kiosk.** Figures: about 108 KB free before Wi-Fi; with Wi-Fi and the Machine API connection open free 58-61 KB, lowest 44.8 KB, largest block 24.5 KB; LVGL pool 32 KB (inside that heap).
+A TLS 1.2 session in mbedTLS needs one block of about 17 KB for the incoming record (16 KB + header), a smaller one for the outgoing record (4-17 KB, depending on the library's build), the session and certificate-chain structures (about 8-10 KB in many small pieces) and a handshake peak of some 10-15 KB on top; the update task also gets a 12 KB stack (one 12 KB block). The download itself streams through a 1.4 KB buffer into flash, so 1.8 MB costs no memory, only time.
+
+- Assumption 1: the Machine API connection holds about 25-30 KB (record buffers + session), as the difference between 108 KB and the 58-61 KB seen with it open suggests. Closed (`mapiSuspend` after `otaMakeRoom`), free should rise to roughly 85-90 KB and the largest block at least stays at 24.5 KB (the freed 17 KB buffer may join it).
+- Needed for a session: 12 KB stack + about 30 KB session and buffers + about 12 KB handshake peak, i.e. about 55 KB free, one 17 KB block. Margin after the API connection has closed: 85-90 KB against about 55 KB: it should fit. With the API connection open (58-61 KB) it should not (2 sessions), which is why the gate must wait for it to let go.
+- The old gate asked for a 60 KB largest block. That is more than what the heap offers even when quiet (it is 108 KB total before Wi-Fi with LVGL's 32 KB pool inside), so the update probably never started: it kept logging `OTA: waiting for memory`.
+- 1.8.5 gate (`ota_policy.h`): free >= 72 KB **and** largest block >= 24 KB. 72 KB is above everything seen with the API connection open (61 KB), so the gate cannot open while it still holds its memory, and below the estimate for after it has let go. 24 KB is the block the API connection itself already got on the same heap (its own gate is 20 KB), above the 17 KB a TLS record needs. The check, the fleet heartbeat and the install use the same rule.
+- If the real numbers differ (free stays under 72 KB after the connection closed): the log says `OTA: install waits for memory (free N, largest block M; needs ...)` every 30 s and the Info page shows `tersedia vX, menunggu memori`; lower `OTA_MIN_FREE` only with the measured figures from that line. Nothing is installed in a state that was not seen to work.
+- Serial lines now: `OTA: check: start (heap free, min, blk)`, `OTA: manifest version=... -> newer, update available`, `OTA: available vX, firmware at URL`, `OTA: download: start / connected (heap ...)`, `OTA: downloaded N of N bytes`, `OTA: SHA-256 verified` or `SHA-256 MISMATCH: expected ..., got ...`, `OTA: FAILED: <reason> (heap ...)`, `OTA: <what> failed: HTTP -1 (connection refused), TLS: ...`. The `OTA: state=...` line of 1.8.4 stays.
+- The update page now says what it is doing: "Menghubungkan ke server..." (0 %, before the first byte), "Mengunduh firmware...", "Memverifikasi firmware...", then the restart; on a failure the reason in red for 6 s and back to the first page.
+
+### Static release without a server
+
+`python3 tools/build_ota.py` writes `dist/ota/firmware.bin` + `manifest.json` (version, sha256, size, optional `min_version`, built, repo) for a plain HTTPS host; `--publish --yes-i-am-sure` copies them into `ota-dashboard/public/fw/`, which is **empty on purpose until a release is approved**. See [docs/ota-runbook.md](../docs/ota-runbook.md#static-release-vercel-no-server).
 
 ### Publishing a release
 
@@ -268,6 +285,27 @@ Frame format: `{json}*CRC16\n` (CRC-16/CCITT-FALSE), for example `{"v":1,"t":"hb
 - **Controller firmware**: [`promini-relay/`](../promini-relay/) (PlatformIO, atmelavr, Arduino Pro Mini at 8 or 16 MHz). Relay 1-4 = `A0`, `A1`, `D7`, `D6`; what each relay is for is decided by the kiosk, closed when HIGH; RS485 on `D8`/`D9`. Build `cd promini-relay && pio run`, upload through a USB-serial adapter with `pio run -t upload` (16 MHz; `-e promini_8mhz` for an 8 MHz board). Kiosk 1.2.0 needs controller 0.3.0 or newer: flash both.
 - **Tests without hardware**: `tests/run_host_tests.sh` from the repo root (controller logic, and this firmware's link code against the controller core), and `tools/relay_sim.py` (pretends to be the controller over the ESP32 USB cable).
 
+## Power telemetry (PZEM)
+
+While a cycle runs (job state running, step "run") the kiosk reads that machine's power meter (PZEM-014/016 behind the relay controller) and keeps running aggregates only (no per-sample arrays): samples, average W, peak W, last W/mA, Wh used. This never changes when a cycle ends (unless the optional flag below is set). Code: `src/pzem_cycle.h` (portable, tested by `tests/pzem_test.cpp`), settings: `src/pzem_config.h`.
+
+- **Polling:** one meter question per second while a cycle runs (alternating when both machines run), one per 5 s when idle (so `cycle_started` has a recent reading; `PZEM_IDLE_POLL_MS 0` turns idle polling off). It is one short serial write; the answer is read in the normal link code. Not done while the installer's *Tes relay* or health pages are open.
+- **Freshness rule:** a reading counts only if the meter answered (`live`), the kiosk received it at most `PZEM_STALE_MS` (5 s) ago, and it is at most 25 kW. Otherwise it is ignored: nothing is recorded, no decision uses it, and the event simply has no power fields. For the instant reading in `cycle_started` up to `PZEM_START_STALE_MS` (15 s) is accepted.
+- **Machine API events** (`data` object, the backend stores it as jsonb):
+  - `cycle_started`: `{"program_id":"quick","minutes":45,"w":2.3,"ma":18,"wh":1204}` (instant reading; `w`, `ma`, `wh` absent when no recent reading)
+  - `cycle_done`: `{"minutes":45,"avg_w":412.7,"peak_w":2100.4,"end_w":3.1,"wh_used":309,"samples":2650,"run_s":2700}` (power fields absent when no sample was taken)
+  - `cycle_aborted`: same fields as `cycle_done`. The firmware has no code path that aborts a cycle today, so it is never sent yet; the formatter is ready.
+  - After a power cut the cycle resumes with fresh aggregates: `samples`, `wh_used`, `run_s` then cover only the time since the restart.
+  - `wh_used` is the difference of the meter's own counter (whole Wh), so short cycles are coarse.
+- **Serial log** (57600 baud), every 30 s per running machine:
+  `PWR wash w=123.4 ma=567 avg=110.2 peak=300.0 wh=12` = current power (W), current (mA), average and peak power since the start of the cycle (W), energy used so far (Wh, whole numbers). `PWR wash no-data` = no fresh reading (meter off, link down). `PWR dry ...` for the dryer.
+
+### End-of-cycle detection (PZEM_END_DETECT, default OFF)
+
+Washers have no fixed length; with `-DPZEM_END_DETECT=1` the kiosk ends the washer's cycle when the meter shows the machine stopped by itself: power under `PZEM_IDLE_W` (8.0 W) for `PZEM_IDLE_MIN` (3) minutes in a row, never before `PZEM_MIN_RUN_MIN` (10) minutes of run. It then finishes exactly like the timer (done state, `cycle_done`, relays off, buttons), except that only the power button is pressed (the machine has stopped, a play/pause press could start it again), and logs `PWR wash idle-end`. The program timer stays the hard upper limit; any stale or missing reading restarts the count, so a meter fault falls back to the timer silently. `-DPZEM_END_DETECT_DRYER=1` extends it to the dryer (dryers are timer based; off by default).
+
+**Do not enable it before the real currents are measured** with the `PWR` lines (idle, fill, wash, drain, spin, soak/wait phases). A washer may draw under 8 W for minutes between phases, and ending the cycle then would cut a paid wash short. Add the flags to `build_flags` in `platformio.ini` and adjust `PZEM_IDLE_W`, `PZEM_IDLE_MIN`, `PZEM_MIN_RUN_MIN` from the measurements.
+
 ## Serial debug keys (57600 baud)
 
 **Compiled out by default** (add `-DDEBUG_KEYS=1` to `build_flags` for bench work and remove it before a release); the production build ignores them (noise or a device on the UART must never be able to switch relays or skip the OTA gate). Because the serial port is shared with the relay link, a debug key is a **line starting with `#`** (type `#h` and press Enter; send a newline). Plain keys are ignored.
@@ -319,3 +357,66 @@ The display transfer was never the bottleneck (DMA); the CPU time in LVGL's soft
 
 The log prints `frames/s`, render time per frame (`handler`) and the DMA wait every 2 s. `tools/sim/screenshots.sh bench` renders the same screens on a PC (relative profiling with `sample`/`perf`).
 Layout check: `tools/sim/screenshots.sh` renders every page in **both languages** (`docs/img/screens/` and `docs/img/screens-en/`) and runs a **layout linter** over each (in English it also flags leftover Indonesian words) (text crossing a card edge, text beyond the screen, truncated or overlapping text, text covered by another object) and prints `LINT total: 0` when clean.
+
+## Info page hang (kiosk froze when opening "Info perangkat", task watchdog reset)
+
+Serial symptom: `nvs_get_str ... lastver NOT_FOUND` twice, then ~20 s of silence, then `task_wdt ... loopTask`. Most likely cause (**a deduction from the code and the simulator, not proved on a device**): LVGL's memory pool (`LV_MEM_SIZE`, 24 KB) was already almost used up by the Info page at 1.8.4, and the three "Koneksi BE" rows pushed it over. LVGL is built without malloc/NULL asserts, so a failed allocation is silent and the next write misbehaves. Measured with `-DMEMPROBE` (tools/sim/memprobe.h, 64-bit pointers): Info page 31.5 KB at 331fbae, 34.1 KB now (peak 35.0 KB); the device is about 75 % of that. Mutex/PZEM/relay paths were read and are not the cause: the lock is only held for short copies, and the hang is after the BE rows were already written.
+
+Changes (1.8.4 + fix): pool 32 KB; the Info page stops adding rows when the largest free block is below 1 KB and stops updating texts below 384 B (`info_mem.h`, tests/infomem_test.cpp); serial lines `INFO: build start` / `INFO: build done in N ms, R rows (LVGL pool ...)`. If the hang comes back, the last `INFO:` line tells where it stopped. Check `INFO: build done` on a real kiosk: "peak" should stay well below the pool size.
+
+
+## Robustness of the payment path (kiosk restarted itself while the QR was being made)
+
+Field log (SET-7RJJ, fw 1.8.4): `payment created: pending` -> `a network call (3 ...) has not returned for a minute, restarting` -> `ssl_client (-76)` -> reset reason 3. The backend had answered
+`POST /payments` 201 in 2 s and `GET /payments/<id>` 200 in 10 ms; then nothing for ~60 s; after the reboot `POST /payments` gave 409.
+
+What was found, and what is proven:
+
+| # | Finding | Evidence | Status |
+|---|---------|----------|--------|
+| 1 | The stall guard could fire without any stall. `OpMark` stamped `millis() \| 1` on core 0; `mapiStalledMs()` computed `millis() - stamp` on core 1. When the stamp is one millisecond ahead of the reader's clock the unsigned difference is ~4.29e9 and exceeds the 60 s limit: `restarting`. | mapi_esp32.cpp (old lines 56-60, 168-171); main.cpp guardTick; the receive path stamps a new call every 250 ms slice, so the window is hit regularly while a payment is polled | PROVEN by analysis + host test (`policy_test`: stamp 1 ms ahead). NOT proven to be the single cause of the field restart (see 2) |
+| 2 | A truly hung call (60 s, BE silent) is not explained by the code: the socket is non-blocking (ssl_client.cpp:77), `recv` loops are bounded by `waitMs`, `-76` (NET_RECV_FAILED) is turned into `stop()` + `-1` by WiFiClientSecure::available(). | framework 3.20017 sources read | SUSPECTED only: possible causes left are a blocking lwip/mbedtls call under low heap, or the worker preempted. Cannot be reproduced without the hardware, so the firmware now survives it (item 3) instead of preventing it |
+| 3 | One hung call restarted the whole kiosk, also mid-payment or mid-cycle. | main.cpp guardTick (old) | PROVEN. Fixed: only the network task is replaced (mapiRestartWorker); full restart needs 5 useless replacements in a row, no cycle, no payment, 10 min uptime (mapi_policy.h) |
+| 4 | `MAPI_MIN_FREE_HEAP = 60000`: with Wi-Fi up the idle heap is 58-61 KB, so whenever the kept connection was closed the client answered "low memory" at random and the payment failed. | field MEM lines (free 58-61 KB), mapi_esp32.cpp | PROVEN by the numbers. Now free >= 46 KB and largest block >= 20 KB (a TLS session was seen at a minimum of 44.8 KB free) |
+| 5 | A kept-alive TLS connection that died while idle made the first request fail (no retry), reported as "offline" / payment failed. | machine_api.cpp call() | PROVEN by code, reproduced in the host test. Fixed: a failure on a REUSED connection within 3 s is repeated once on a new connection (requests are idempotent: client_ref, event_id) |
+| 6 | After a restart the pending payment is lost on the kiosk but stays pending on the backend: `POST /payments` -> 409 MACHINE_RESERVED until it expires (payment_timeout_s, default 300 s). | washable-be-verify src/payment/service.ts:49 (a pending payment of the machine -> MACHINE_RESERVED; the idempotency lookup is by client_ref only) | PROVEN. Fixed on the kiosk: the id of the waiting payment is saved in NVS (mapi/payid) and cancelled at boot, and on 409 the screen offers "Coba lagi". Backend recommendation below |
+| 7 | The pay page froze visually while the QR was made and failed after 3.5 s with a text and no way to retry. | main.cpp payTick | PROVEN. Spinner + "Membuat kode QR...", failure "Gagal, coba lagi" + "Coba lagi" button, page waits 45 s |
+
+Changes: `mapi_policy.h` (pure decisions, host tested), `mapi_esp32.cpp` (signed stall time, worker replacement, heap decision, NVS strings), `machine_api.cpp` (retry on fresh connection, timeouts 8 s connect / 10 s reply,
+409 recovery, stale payment cancel at boot, payment step logs), `main.cpp` (guardTick, pay page), `sys_reason.h` (restart reason in NVS, namespaces created at boot), `ota.cpp` / `relay_link.cpp` (log spam).
+
+### Serial log lines added
+
+`BOOT: previous restart reason=<text> (esp reset N: name)`, `PAY: POST /machine/v1/payments -> 201 in 2070 ms (heap free .., blk ..)`, `PAY: create finished: HTTP .. after .. ms`, `PAY: QR drawn in .. ms (heap ..)`,
+`API: connected to .. in .. ms (heap ..)`, `API: not opening TLS: low memory (free .., largest block ..)`, `API: network task replaced (n in a row)`, `PAY: payment .. left behind by a restart: cancel answered HTTP ..`.
+
+### Audit of the rest of the firmware (read-only findings are marked)
+
+| Area | Finding | Status / action |
+|------|---------|-----------------|
+| `mp::lock` uses `portMAX_DELAY` (mapi_esp32.cpp) | Every critical section is a few copies; the worker never holds it across a network call (checked all `Lock` scopes in machine_api.cpp). The replacement code refuses to delete the task if it is the mutex holder. | OK, no change |
+| `delay()` in loop path | main.cpp:476 LED self-test (setup only), 996-1000 pulse (10-60 ms), loop() `delay(<=5)`. No unbounded wait. | OK |
+| `while` loops | ota.cpp:202 download loop (own task, bounded by the HTTP timeout), relay_link.cpp:235 drains the UART (bounded by the 1 KB buffer). | OK |
+| loopTask watchdog | `esp_task_wdt_reset()` every loop(); lv_timer_handler of the Info page was fixed in 55a3303. No path longer than WDT_SECONDS (20 s) found. | OK (DUGAAN for untested long LVGL redraws) |
+| Restarts | every call site of `ESP.restart`; all now go through `sysRestart(reason)`. Memory guard no longer restarts within 200 s during a cycle/payment. | Fixed |
+| NVS spam | `Preferences nvs_open failed: NOT_FOUND` (read-only open of a namespace never written) and `nvs_get_str len fail: lastver NOT_FOUND` once per second on the Info page. | PROVEN, fixed: namespaces created at boot, keys tested with `isKey` first |
+| Relay `nack crc` + `hello` | The hello is repeated every 2 s while the Pro Mini boots, one log line each. | Log throttled to once per 10 s; the cause (slow Pro Mini start) is not a kiosk bug, DUGAAN that the first frames collide with the controller's boot noise |
+| Arduino `String` | Used on web-page / config / NVS paths (main.cpp 251-292, 656, 720, 803), not in the payment or polling path. Heap churn is limited to the settings web page. | Left (risk low); DUGAAN for fragmentation from the settings page |
+| Large stack | workerTask stack 12 KB (JSON, 6 KB reply buffer and token array are static). loopTask default 8 KB; no big local arrays found in guardTick/payTick. | OK |
+| Heap | The LVGL pool (32 KB, static) costs 8 KB of heap compared to 24 KB. Measured peak is 10 KB on normal pages, the Info page is the big one (see the Info section). | Kept at 32 KB; reducing the Info page and going back to 24 KB would free 8 KB, to be decided after measuring `INFO: build done` on the device |
+| QR render | `lv_qrcode_update` takes its work memory from LVGL's pool (not the heap) and runs in the UI task; it does not touch the TLS heap. | OK; timing is now logged (`PAY: QR drawn in .. ms`) |
+
+### To test on hardware (nothing here was run on a kiosk)
+
+1. A payment on a kiosk with Wi-Fi: watch `PAY:` lines, heap free/blk before and after the connection.
+2. Pull the router's WAN while the QR shows: the page keeps counting, no restart; reconnect: it is seen as paid.
+3. Make the POST fail (block the BE): spinner, then "Gagal, coba lagi", the button creates a new order.
+4. Reboot (reset button) while the QR is shown: boot log shows `BOOT: previous restart reason=none recorded`, then `PAY: ... cancelling it`, and a new payment works at once.
+5. Cut idle Wi-Fi for > 5 min then pay (stale kept connection): `the kept connection was dead` then success.
+6. Soak for hours: look for `network task replaced` (each one is a hang that used to restart the kiosk) and the heap lines.
+
+### Backend recommendation for the 409 (not changed here)
+
+`createPayment` throws 409 MACHINE_RESERVED when ANY pending payment exists for the machine, even one this same kiosk created before it restarted (new client_ref). Options, best first:
+(a) when the machine already has a pending payment, replace it: cancel the old one and create the new one in the same transaction (the kiosk is one customer at a time); (b) return the existing pending payment (with its qr_string) when program_id matches;
+(c) add `GET /machine/v1/payments/current` so the kiosk can cancel by itself after a restart (this firmware keeps the id itself, so (c) is only needed for kiosks that lost their NVS). The 409 body already carries `error.code`; the kiosk reads it.

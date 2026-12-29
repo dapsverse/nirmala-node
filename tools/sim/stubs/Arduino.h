@@ -75,6 +75,7 @@ struct SerialStub {
   void setRxBufferSize(size_t) {}
   int printf(const char *, ...) { return 0; }
   void println(const char *) {}
+  void flush() {}
   int available() { return 0; }
   int read() { return -1; }
   size_t write(const uint8_t *, size_t n) { return n; }

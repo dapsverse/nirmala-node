@@ -2,6 +2,7 @@
 // Text for the page is chosen with t(english, indonesian); the messages of the USB modules go through translateMessage (messages.js).
 import { parseHex, flashAvr, checkClock, FlashError } from './avr-flash.js';
 import { RelayTester } from './relay-tester.js';
+import { SerialConsole } from './serial-console.js';
 import { KioskSetup, collect, parseCredentials, CREDENTIALS } from './provision.js';
 import { t, getLang, locale, onLang } from './site.js';
 import { translateMessage } from './messages.js';
@@ -467,3 +468,44 @@ setTimeout(() => {
     paintHint();
   }
 }, 8000);
+
+// ---- Serial log panel: opens the kiosk's console at its own speed (57600), see serial-console.js
+const logView = $('#log-view');
+const logConnect = $('#log-connect');
+const logReset = $('#log-reset');
+let logSaid = null;
+const logStatus = (text, state = '') => { logSaid = text; const el = $('#log-status'); el.textContent = text ? run(text) : ''; el.dataset.state = state; };
+const serialLog = new SerialConsole({
+  onText(text) {
+    const stick = logView.scrollTop + logView.clientHeight >= logView.scrollHeight - 24;
+    logView.textContent = text;
+    if (stick) logView.scrollTop = logView.scrollHeight;
+  },
+  onState(open) {
+    logConnect.querySelector('[lang=id]').textContent = open ? 'Putuskan' : 'Hubungkan';
+    logConnect.querySelector('[lang=en]').textContent = open ? 'Disconnect' : 'Connect';
+    logReset.disabled = !open;
+    $('#log-baud').disabled = open;
+    if (open) logStatus(() => t('Connected. Press the screen or reset the kiosk to see its log.', 'Terhubung. Sentuh layar atau reset kios untuk melihat lognya.'), 'done');
+    else logStatus(() => t('Disconnected.', 'Terputus.'));
+  },
+});
+if (!supported) logConnect.disabled = true;
+logConnect.addEventListener('click', async () => {
+  if (serialLog.open) { await serialLog.disconnect(); return; }
+  try { await serialLog.connect(Number($('#log-baud').value)); }
+  catch (error) {
+    if (error?.name === 'NotFoundError') return;                        // the port dialog was closed
+    logStatus(() => t('Could not open the port. Close the installer, relay tester and other serial programs, then try again.', 'Port tidak bisa dibuka. Tutup pemasang, tester relay, dan program serial lain, lalu coba lagi.'), 'error');
+  }
+});
+logReset.addEventListener('click', () => serialLog.reset().catch(() => logStatus(() => t('This board did not accept the reset signal. Press its reset button.', 'Board ini tidak menerima sinyal reset. Tekan tombol reset-nya.'), 'warn')));
+$('#log-clear').addEventListener('click', () => serialLog.clear());
+$('#log-download').addEventListener('click', () => {
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([serialLog.text], { type: 'text/plain' }));
+  link.download = `nirmala-kiosk-log-${new Date().toISOString().replace(/[:.]/g, '-')}.txt`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+});
+onLang(() => { if (logSaid) logStatus(logSaid); });

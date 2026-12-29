@@ -21,5 +21,35 @@ c++ -std=c++14 -Wall -Wextra \
 c++ -std=c++17 -Wall -Wextra -Wno-unused-parameter -DMAPI_TEST=1 -I esp32-kiosk/src tests/mapi_test.cpp -o "$mbin"
 "$mbin" | tail -3
 
+# 5. The power-meter figures of a cycle and the optional end-of-cycle decision (esp32-kiosk/src/pzem_cycle.h)
+pbin="$(mktemp -t pzem_test.XXXXXX)"
+trap 'rm -f "$bin" "$mbin" "$pbin"' EXIT
+c++ -std=c++14 -Wall -Wextra -I esp32-kiosk/src tests/pzem_test.cpp -o "$pbin"
+"$pbin" | tail -2
+
+# 6. The Info page's guard against a full LVGL pool (esp32-kiosk/src/info_mem.h)
+ibin="$(mktemp -t infomem_test.XXXXXX)"
+trap 'rm -f "$bin" "$mbin" "$pbin" "$ibin"' EXIT
+c++ -std=c++14 -Wall -Wextra -I esp32-kiosk/src tests/infomem_test.cpp -o "$ibin"
+"$ibin" | tail -2
+
+# 7. The network task's decisions: heap, stall, restart escalation, retry, 409 (esp32-kiosk/src/mapi_policy.h)
+qbin="$(mktemp -t policy_test.XXXXXX)"
+trap 'rm -f "$bin" "$mbin" "$pbin" "$ibin" "$qbin"' EXIT
+c++ -std=c++14 -Wall -Wextra -I esp32-kiosk/src tests/policy_test.cpp -o "$qbin"
+"$qbin" | tail -2
+
+# 8. Ending a cycle early (button / STOP command): planning, idempotence, an ended cycle is never resumed (esp32-kiosk/src/cycle_abort.h)
+abin="$(mktemp -t cycle_abort_test.XXXXXX)"
+trap 'rm -f "$bin" "$mbin" "$pbin" "$ibin" "$qbin" "$abin"' EXIT
+c++ -std=c++14 -Wall -Wextra -I esp32-kiosk/src tests/cycle_abort_test.cpp -o "$abin"
+"$abin" | tail -2
+
+# 9. The updater's decisions: version comparison, manifest fields, install verdict, TLS heap gate (esp32-kiosk/src/ota_policy.h)
+obin="$(mktemp -t ota_policy_test.XXXXXX)"
+trap 'rm -f "$bin" "$mbin" "$pbin" "$ibin" "$qbin" "$abin" "$obin"' EXIT
+c++ -std=c++14 -Wall -Wextra -I esp32-kiosk/src tests/ota_policy_test.cpp -o "$obin"
+"$obin" | tail -2
+
 # 3. The production firmware must stay free of demo code. (The dashboard's own demo mode, in ota-dashboard/, is a different thing and stays.)
 python3 tests/production_guard.py

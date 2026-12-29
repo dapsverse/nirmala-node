@@ -6,6 +6,7 @@
 #include "mapi_platform.h"
 #include "mapi_json.h"
 #include "mapi_sign.h"
+#include "mapi_policy.h"
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -29,7 +30,7 @@ namespace {
 struct Lock { Lock() { mp::lock(); } ~Lock() { mp::unlock(); } };
 
 struct Ack { char id[40]; uint8_t role; char status[10]; char reason[24]; char at[24]; uint8_t tries; uint32_t due; };
-struct Ev { char id[37]; uint32_t seq; char type[20]; char cmd[40]; char data[80]; char at[24]; uint8_t role; };
+struct Ev { char id[37]; uint32_t seq; char type[20]; char cmd[40]; char data[112]; char at[24]; uint8_t role; };
 
 // ---- state shared with the screens (guarded by Lock)
 struct Shared {
@@ -44,11 +45,13 @@ struct Shared {
   char kioskLabel[24];
   uint16_t payTimeoutS;
   char state[MAPI_ROLES][20];
+  char runCmd[MAPI_ROLES][40];   // id of the START command of the running cycle ("" = none / unknown): goes into the heartbeat while running
   MapiPay pay; char payRef[40], payProg[40], payId[40]; bool payCreate, payCancel; uint32_t payPollAt, payGiveUp;
   MapiCmd cmd[MAPI_CMD_Q]; uint8_t ncmd;
   Ack ack[MAPI_ACK_Q]; uint8_t nack;
   Ev ev[MAPI_EV_Q]; uint8_t nev; uint32_t evDue;
   uint32_t evSeq[MAPI_ROLES];
+  struct Link { uint32_t okAt, okCount; uint16_t hb, cfg, cmd, streak; bool tried, okSeen; } link[MAPI_ROLES];   // heartbeat health, for mapiLinkInfo
 };
 Shared g;
 
@@ -66,6 +69,10 @@ bool docOk;
 uint32_t backoffMs, nextTryMs;
 int32_t clockAdj;
 uint8_t rr;
+uint32_t goodCount;                                  // requests the server answered (for the restart escalation in mapi_esp32.cpp)
+char staleRef[48];                                   // "<role>:<payment id>" of a payment left behind by a restart (loaded at start); "" = none
+char savedRef[48];                                   // what is in NVS now
+bool staleLoaded;
 
 const char *ROLE_NAME[MAPI_ROLES] = { "washer", "dryer" };
 
@@ -204,6 +211,7 @@ void mapiConfigure(const MapiSettings &s) {
   copy(g.secret[0], sizeof g.secret[0], s.secretWasher && strlen(s.secretWasher) == 64 ? s.secretWasher : "");
   copy(g.secret[1], sizeof g.secret[1], s.secretDryer && strlen(s.secretDryer) == 64 ? s.secretDryer : "");
   g.authBad = false; g.err[0] = 0;
+  memset(g.link, 0, sizeof g.link);
   g.reset = true;                                                      // the worker starts over with the new credentials
 }
 
@@ -230,6 +238,24 @@ void mapiStatusText(char *out, size_t n) {
   if (!on) { snprintf(out, n, "offline%s%s", g.err[0] ? ": " : "", g.err); return; }
   snprintf(out, n, "online, %u+%u programs", (unsigned)g.nprog[0], (unsigned)g.nprog[1]);
 }
+MapiLinkInfo mapiLinkInfo(int role) {
+  MapiLinkInfo o;
+  memset(&o, 0, sizeof o);
+  o.okAgoS = 0xFFFFFFFFu;
+  if (role < 0 || role >= MAPI_ROLES) return o;
+  Lock l;
+  const Shared::Link &k = g.link[role];
+  o.ready = g.configured && g.secret[role][0];
+  o.tried = k.tried;
+  if (k.okSeen) o.okAgoS = (mp::millis() - k.okAt) / 1000UL;
+  o.hbStatus = k.hb; o.cfgStatus = k.cfg; o.cmdStatus = k.cmd; o.failStreak = k.streak; o.okCount = k.okCount;
+  return o;
+}
+void mapiLinkTarget(char *host, size_t hn, char *setCode, size_t sn) {
+  Lock l;
+  if (host && hn) copy(host, hn, g.host);
+  if (setCode && sn) copy(setCode, sn, g.setCode);
+}
 MapiStatus mapiStatus() {
   Lock l;
   if (!g.configured) return MS_NOT_SET;
@@ -242,6 +268,17 @@ unsigned mapiProgramCount(int role) {
   if (role < 0 || role >= MAPI_ROLES) return 0;
   Lock l;
   return g.nprog[role];
+}
+uint32_t mapiGoodCount() { Lock l; return goodCount; }
+bool mapiPayOpen() { Lock l; return g.pay.state == MPAY_CREATING || g.pay.state == MPAY_PENDING; }
+// The network task was replaced because one call hung: whatever it was doing is gone. A payment that was being created is reported as failed
+// (the screen offers "try again"); a waiting one is polled again by the new task.
+void mapiWorkerRestarted() {
+  Lock l;
+  docOk = false;
+  if (g.pay.state == MPAY_CREATING) { g.pay.state = MPAY_FAILED; g.pay.err = ME_OFFLINE; g.pay.rev++; }
+  g.payCreate = false;
+  g.suspended = false;
 }
 uint32_t mapiEpoch() { Lock l; return nowEpoch(); }
 bool mapiTakePrograms(int role, MapiProgram *out, int *n) {
@@ -260,6 +297,12 @@ void mapiSetState(int role, const char *state) {
   if (role < 0 || role >= MAPI_ROLES) return;
   Lock l;
   if (strcmp(g.state[role], state)) copy(g.state[role], sizeof g.state[role], state);
+}
+void mapiSetRunCmd(int role, const char *id) {
+  if (role < 0 || role >= MAPI_ROLES) return;
+  Lock l;
+  if (!id) id = "";
+  if (strcmp(g.runCmd[role], id)) copy(g.runCmd[role], sizeof g.runCmd[role], id);
 }
 void mapiSuspend(bool on) { Lock l; g.suspend = on; if (!on) g.suspended = false; }
 bool mapiSuspended() { Lock l; return g.suspended; }
@@ -363,15 +406,28 @@ int call(int role, const char *method, const char *path, const char *body, const
   }
   docOk = false;
   if (!nowEpoch()) { setErr("clock not set"); ms::wipe(secret, sizeof secret); return 0; }      // before a TLS session: the certificate's dates cannot be checked against 1970
-  if (!t.isOpen()) {
-    if (!mp::memoryOk()) { setErr("low memory"); ms::wipe(secret, sizeof secret); return 0; }
-    uint32_t t0 = mp::millis();
-    if (!t.open(host, port, tls, 12000)) { setErr("cannot connect"); ms::wipe(secret, sizeof secret); return 0; }
-    mp::log("API: connected to %s in %lu ms", host, (unsigned long)(mp::millis() - t0));
-  }
+  docOk = false;
   size_t bodyLen = body ? strlen(body) : 0;
   int status = 0;
-  for (int attempt = 0; attempt < 2; attempt++) {
+  bool skewTried = false, freshTried = false;
+  const bool trace = strstr(path, "/payments") != NULL;                // the payment steps are logged with their duration and the heap
+  const uint32_t tCall = mp::millis();
+  for (int attempt = 0; attempt < 3; attempt++) {
+    const bool reused = t.isOpen();
+    if (!reused) {
+      uint32_t hf, hb;
+      mp::heap(&hf, &hb);
+      if (!mp::memoryOk()) {
+        setErr("low memory");
+        mp::log("API: not opening TLS: low memory (free %lu, largest block %lu)", (unsigned long)hf, (unsigned long)hb);
+        ms::wipe(secret, sizeof secret);
+        return 0;
+      }
+      uint32_t t0 = mp::millis();
+      if (!t.open(host, port, tls, MAPI_CONNECT_MS)) { setErr("cannot connect"); ms::wipe(secret, sizeof secret); return 0; }
+      mp::heap(&hf, &hb);
+      mp::log("API: connected to %s in %lu ms (heap free %lu, blk %lu)", host, (unsigned long)(mp::millis() - t0), (unsigned long)hf, (unsigned long)hb);
+    }
     uint32_t e = nowEpoch();
     if (!e) { setErr("clock not set"); t.close(); ms::wipe(secret, sizeof secret); return 0; }
     char ts[16], nonce[20], sig[65];
@@ -384,10 +440,26 @@ int call(int role, const char *method, const char *path, const char *body, const
     ms::wipe(sig, sizeof sig);
     if (hl <= 0 || hl >= (int)sizeof hdr) { setErr("request too long"); ms::wipe(secret, sizeof secret); return 0; }
     mh::Reply r;
-    status = mh::exchange(t, host, method, path, hdr, body, bodyLen, rx, sizeof rx, r, 12000);
+    const uint32_t tReq = mp::millis();
+    status = mh::exchange(t, host, method, path, hdr, body, bodyLen, rx, sizeof rx, r, MAPI_REPLY_MS);
     if (outReply) *outReply = r;
+    if (trace) {
+      uint32_t hf, hb;
+      mp::heap(&hf, &hb);
+      mp::log("PAY: %s %s -> %d in %lu ms (heap free %lu, blk %lu)", method, path, status, (unsigned long)(mp::millis() - tReq), (unsigned long)hf, (unsigned long)hb);
+    }
     if (status == 0 || r.close) t.close();
-    if (status == 0) { setErr("no reply"); break; }
+    if (status == 0) {
+      // A kept-alive connection the server or a NAT dropped fails at once on its first use: send the same request again on a new connection
+      // (every request is safe to repeat: payments carry client_ref, events event_id). A slow failure is a timeout: no second try, the caller's backoff applies.
+      if (!freshTried && mapiRetryFresh(0, reused, 0) && (uint32_t)(mp::millis() - tCall) < 3000UL) {
+        freshTried = true;
+        mp::log("API: the kept connection was dead (%s), trying a new one", path);
+        continue;
+      }
+      setErr("no reply");
+      break;
+    }
     int n = (status == 304 || r.truncated || !r.bodyLen) ? -1 : mj::parse(doc, rx, r.bodyLen, tk, MAPI_TOKENS);
     docOk = n > 0;
     if (status == 401 && docOk) {                                      // clock more than 60 s off: take the server's time once and sign again
@@ -395,7 +467,8 @@ int call(int role, const char *method, const char *path, const char *body, const
       int er = mj::get(doc, 0, "error");
       mj::getStr(doc, er, "code", code, sizeof code);
       long st = 0;
-      if (!strcmp(code, "TIMESTAMP_SKEW") && attempt == 0 && (mj::getNum(doc, 0, "server_time", &st) || mj::getNum(doc, er, "server_time", &st)) && st > 1700000000L) {
+      if (!strcmp(code, "TIMESTAMP_SKEW") && !skewTried && (mj::getNum(doc, 0, "server_time", &st) || mj::getNum(doc, er, "server_time", &st)) && st > 1700000000L) {
+        skewTried = true;
         uint32_t raw = mp::epoch();
         clockAdj = (int32_t)((int64_t)st - (int64_t)raw);
         mp::log("API: clock was %ld s off, corrected", (long)clockAdj);
@@ -419,6 +492,7 @@ void errCode(char *out, size_t n) {
 // A request that worked or failed: keep the connection health in one place.
 void markOk(int role) {
   Lock l;
+  goodCount++;
   g.okAt[role] = mp::millis();
   g.okEver = true;
   g.err[0] = 0;
@@ -435,6 +509,31 @@ void markFail(uint32_t now, int status) {
     backoffMs = backoffMs ? (backoffMs * 2 > 30000 ? 30000 : backoffMs * 2) : 1000;
   }
   nextTryMs = now + backoffMs + (mp::random32() % 500);
+}
+
+// Remember how the last heartbeat / config / commands request went (kind 0 hb, 1 cfg, 2 cmd). A line in the log only when the
+// outcome changes, never one per request.
+void linkNote(int kind, int role, int st, bool good) {
+  bool say = false, ok = false; int streak = 0;
+  {
+    Lock l;
+    Shared::Link &k = g.link[role];
+    k.tried = true;
+    if (kind == 1) k.cfg = (uint16_t)st;
+    if (kind == 2) k.cmd = (uint16_t)st;
+    // After a failure the worker waits (up to 30 s) and the config / commands requests come first, so during an outage they are what
+    // finds out; any request that failed in the way a heartbeat fails counts as the heartbeat's failure. A good one only counts for a heartbeat.
+    if (kind != 0 && !(st == 0 || st >= 500 || st == 401 || st == 403)) return;
+    uint16_t before = k.hb; bool had = k.okSeen || k.streak;
+    k.hb = (uint16_t)st;
+    if (good) { k.okAt = mp::millis(); k.okSeen = true; k.okCount++; k.streak = 0; ok = true; say = !(had && before == 200); }
+    else { if (k.streak < 65535) k.streak++; say = !had || before != (uint16_t)st; }
+    streak = k.streak;
+  }
+  if (!say) return;
+  const char *nm = role ? "dry" : "wash";
+  if (ok) mp::log("API: hb %s ok", nm);
+  else mp::log("API: hb %s FAIL %d (n=%d)", nm, st, streak);
 }
 
 // ---- config
@@ -508,6 +607,7 @@ void doConfig(int role, uint32_t now) {
   { Lock l; copy(ver, sizeof ver, g.cfgVer[role]); }
   if (ver[0]) snprintf(inm, sizeof inm, "\"%s\"", ver);
   int st = call(role, "GET", MAPI_PREFIX "/config", NULL, inm[0] ? inm : NULL);
+  linkNote(1, role, st, false);
   if (st == 200 && docOk) { markOk(role); applyConfig(role); R[role].cfgWanted = false; R[role].cfgAt = now + 600000UL; }
   else if (st == 304) { markOk(role); R[role].cfgWanted = false; R[role].cfgAt = now + 600000UL; }
   else if (st == 0 || st >= 500 || st == 401 || st == 403) { markFail(now, st); R[role].cfgAt = now + 5000; }
@@ -515,14 +615,23 @@ void doConfig(int role, uint32_t now) {
 }
 
 // ---- heartbeat
+// Body: fw, state, [config_version], last_seq, then (new, optional for the backend) "cmd" = id of the START command being run (only while state is "running" and the id is known)
+// and "boot_s" = seconds since boot. Worst case: ~60 fixed + fw 15 + state 19 + ver 23 + seq 10 + cmd 39 + boot_s 10 = ~176 bytes, well under 288.
+static void hbBody(char *body, size_t cap, const char *fw, const char *state, const char *ver, uint32_t seq, const char *cmd, uint32_t bootS) {
+  size_t n = (size_t)snprintf(body, cap, "{\"fw\":\"%s\",\"state\":\"%s\"", fw, state);
+  if (ver[0] && n < cap) n += (size_t)snprintf(body + n, cap - n, ",\"config_version\":\"%s\"", ver);
+  if (n < cap) n += (size_t)snprintf(body + n, cap - n, ",\"last_seq\":%lu", (unsigned long)seq);
+  if (cmd[0] && !strcmp(state, "running") && n < cap) n += (size_t)snprintf(body + n, cap - n, ",\"cmd\":\"%s\"", cmd);
+  if (n < cap) n += (size_t)snprintf(body + n, cap - n, ",\"boot_s\":%lu}", (unsigned long)bootS);
+}
 void doHeartbeat(int role, uint32_t now) {
-  char state[20], ver[24], fw[16];
+  char state[20], ver[24], fw[16], cmd[40];
   uint32_t seq;
-  { Lock l; copy(state, sizeof state, g.state[role][0] ? g.state[role] : "idle"); copy(ver, sizeof ver, g.cfgVer[role]); copy(fw, sizeof fw, g.fw); seq = g.evSeq[role]; }
-  char body[160];
-  if (ver[0]) snprintf(body, sizeof body, "{\"fw\":\"%s\",\"state\":\"%s\",\"config_version\":\"%s\",\"last_seq\":%lu}", fw, state, ver, (unsigned long)seq);
-  else snprintf(body, sizeof body, "{\"fw\":\"%s\",\"state\":\"%s\",\"last_seq\":%lu}", fw, state, (unsigned long)seq);
+  { Lock l; copy(state, sizeof state, g.state[role][0] ? g.state[role] : "idle"); copy(ver, sizeof ver, g.cfgVer[role]); copy(fw, sizeof fw, g.fw); seq = g.evSeq[role]; copy(cmd, sizeof cmd, g.runCmd[role]); }
+  char body[288];
+  hbBody(body, sizeof body, fw, state, ver, seq, cmd, mp::millis() / 1000UL);
   int st = call(role, "POST", MAPI_PREFIX "/heartbeat", body, NULL);
+  linkNote(0, role, st, st == 200 && docOk);
   if (st == 200 && docOk) {
     markOk(role);
     long v;
@@ -547,6 +656,7 @@ void doPoll(int role, uint32_t now) {
   if (R[role].cursor[0]) snprintf(path, sizeof path, MAPI_PREFIX "/commands?wait=0&after=%s", R[role].cursor);
   else snprintf(path, sizeof path, MAPI_PREFIX "/commands?wait=0");
   int st = call(role, "GET", path, NULL, NULL);
+  linkNote(2, role, st, false);
   if (R[role].fastUntil && due(now, R[role].fastUntil)) R[role].fastUntil = 0;
   R[role].pollAt = now + (R[role].fastUntil ? 1000UL : R[role].pollEvery);       // faster for a minute after a payment: the START command is on its way
   if (st != 200 || !docOk) {
@@ -636,6 +746,38 @@ void payFail(MapiErr e) {
   g.payCreate = false;
 }
 
+// The id of a payment that is waiting is kept in NVS, so that after a restart (which loses the payment) the kiosk can cancel it at the server
+// instead of running into 409 MACHINE_RESERVED until it expires. Called from the worker, outside the lock.
+void persistPayId() {
+  char want[48] = "";
+  {
+    Lock l;
+    if (g.pay.state == MPAY_PENDING && g.payId[0]) snprintf(want, sizeof want, "%d:%s", (int)g.pay.role, g.payId);
+  }
+  if (strcmp(want, savedRef)) { mp::saveStr("payid", want); copy(savedRef, sizeof savedRef, want); }
+}
+bool splitRef(const char *ref, int *role, char *id, size_t n) {
+  if (!ref[0] || ref[1] != ':' || (ref[0] != '0' && ref[0] != '1') || !ref[2]) return false;
+  *role = ref[0] - '0';
+  copy(id, n, ref + 2);
+  return true;
+}
+// Cancel the payment named by staleRef. Returns true when it is settled one way or the other (no need to try again).
+bool cancelStale(uint32_t now) {
+  int role; char id[40];
+  if (!splitRef(staleRef, &role, id, sizeof id)) { staleRef[0] = 0; mp::saveStr("payid", ""); savedRef[0] = 0; return true; }
+  char path[110];
+  snprintf(path, sizeof path, MAPI_PREFIX "/payments/%s/cancel", id);
+  int st = call(role, "POST", path, NULL, NULL);
+  if (st == 0 || st >= 500 || st == 401 || st == 403) { markFail(now, st); return false; }
+  markOk(role);
+  mp::log("PAY: payment %s left behind by a restart: cancel answered HTTP %d", id, st);     // 200 cancelled, 409 already paid or ended, 404 unknown: all final
+  staleRef[0] = 0;
+  mp::saveStr("payid", "");
+  savedRef[0] = 0;
+  return true;
+}
+
 void doPayCreate(uint32_t now) {
   char ref[40], prog[40], q1[48], q2[48], body[200];
   int role;
@@ -643,7 +785,17 @@ void doPayCreate(uint32_t now) {
   mj::quote(prog, q1, sizeof q1);
   mj::quote(ref, q2, sizeof q2);
   snprintf(body, sizeof body, "{\"program_id\":%s,\"client_ref\":%s}", q1, q2);
+  const uint32_t tPay = mp::millis();
   int st = call(role, "POST", MAPI_PREFIX "/payments", body, NULL);
+  if (st == 409 && docOk) {
+    char code[32];
+    errCode(code, sizeof code);
+    if (mapiCancelStaleAndRetry(mapiConflictKind(code), staleRef[0] != 0, false)) {
+      mp::log("PAY: 409 %s: cancelling the payment left behind by a restart, then creating again", code);
+      if (cancelStale(now)) st = call(role, "POST", MAPI_PREFIX "/payments", body, NULL);
+    }
+  }
+  mp::log("PAY: create finished: HTTP %d after %lu ms", st, (unsigned long)(mp::millis() - tPay));
   if ((st == 200 || st == 201) && docOk) {
     markOk(role);
     Lock l;
@@ -736,7 +888,7 @@ void doEvents(uint32_t now) {
     role = g.ev[0].role;
     for (int i = 0; i < g.nev && n < 10; i++) if (g.ev[i].role == role) batch[n++] = g.ev[i];
   }
-  static char body[1500];
+  static char body[1800];
   char sentAt[24];
   mapiIsoNow(sentAt);
   int o = snprintf(body, sizeof body, "{\"events\":[");
@@ -746,7 +898,7 @@ void doEvents(uint32_t now) {
     if (batch[i].cmd[0]) o += snprintf(body + o, sizeof body - (size_t)o, ",\"command_id\":\"%s\"", batch[i].cmd);
     if (batch[i].data[0]) o += snprintf(body + o, sizeof body - (size_t)o, ",\"data\":%s", batch[i].data);
     o += snprintf(body + o, sizeof body - (size_t)o, "}");
-    if (o > (int)sizeof body - 220) { n = i + 1; break; }
+    if (o > (int)sizeof body - 330) { n = i + 1; break; }
   }
   snprintf(body + o, sizeof body - (size_t)o, "]}");
   int st = call(role, "POST", MAPI_PREFIX "/events", body, NULL);
@@ -785,11 +937,19 @@ void mapiStep(uint32_t now) {
   if (!nowEpoch()) { setErr("waiting for the clock"); return; }
   if (backoffMs && !due(now, nextTryMs)) return;                       // waiting after a failure (nextTryMs is only meaningful then)
 
+  // 0. a payment this kiosk left behind when it restarted: cancel it at the server (once online), so the machine is not "reserved" until it expires
+  if (!staleLoaded) {
+    staleLoaded = true;
+    mp::loadStr("payid", staleRef, sizeof staleRef);
+    copy(savedRef, sizeof savedRef, staleRef);
+    if (staleRef[0]) mp::log("PAY: a payment was waiting when the kiosk restarted (%s): cancelling it", staleRef);
+  }
+  if (staleRef[0]) { bool busy; { Lock l; busy = g.payCreate; } if (!busy) { cancelStale(now); return; } }
   // 1. the customer's payment
   bool create, cancel;
   { Lock l; create = g.payCreate; cancel = g.payCancel && !g.payCreate; }
-  if (create) { doPayCreate(now); return; }
-  if (cancel) { doPayCancel(now); return; }
+  if (create) { doPayCreate(now); persistPayId(); return; }
+  if (cancel) { doPayCancel(now); persistPayId(); return; }
   // 2. answers to the server
   bool ack;
   { Lock l; ack = g.nack > 0 && due(now, g.ack[0].due); }
@@ -797,7 +957,7 @@ void mapiStep(uint32_t now) {
   // 3. waiting for the customer to pay
   bool pollPay;
   { Lock l; pollPay = g.pay.state == MPAY_PENDING && due(now, g.payPollAt); }
-  if (pollPay) { doPayPoll(now); return; }
+  if (pollPay) { doPayPoll(now); persistPayId(); return; }
   // 4. each machine in turn: its config, its commands, its heartbeat
   for (int k = 0; k < MAPI_ROLES; k++) {
     int r = (rr + k) % MAPI_ROLES;
@@ -820,6 +980,7 @@ void mapiTestReset() {
   memset(&g, 0, sizeof g);
   memset(R, 0, sizeof R);
   backoffMs = nextTryMs = 0; clockAdj = 0; rr = 0; docOk = false;
+  goodCount = 0; staleRef[0] = savedRef[0] = 0; staleLoaded = false;
 }
 uint32_t mapiTestClockAdjust() { return (uint32_t)clockAdj; }
 #endif

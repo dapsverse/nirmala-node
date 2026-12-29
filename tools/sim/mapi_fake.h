@@ -66,6 +66,7 @@ struct Backend {
   struct Seen { std::string role, method, path, body; };
   std::vector<Seen> log;
   std::vector<std::string> events, acks, heartbeatState[2];
+  std::string heartbeatBody[2];
   int count[2] = { 0, 0 };                        // requests per role
   int idn = 1;
 
@@ -103,6 +104,7 @@ inline uint32_t g_epochBase = 1798098585;         // epoch seconds at g_ms == 0 
 inline Backend backend;
 inline bool g_link = true, g_memory = true, g_verbose = false;
 inline std::map<std::string, uint32_t> g_store;
+inline std::map<std::string, std::string> g_strStore;
 inline std::vector<std::string> g_logLines;
 inline uint32_t g_rng = 12345;
 
@@ -110,7 +112,7 @@ inline uint32_t Backend::now() { return (uint32_t)((int64_t)g_epochBase + FAKE_M
 
 inline void Backend::reset() {
   skewSeconds = 0; checkSignatures = true; nonces.clear(); forceStatus = 0; dropReplies = 0; cmds.clear(); pays.clear(); log.clear(); events.clear(); acks.clear();
-  heartbeatState[0].clear(); heartbeatState[1].clear(); count[0] = count[1] = 0; nextSeq = 1; configChanged[0] = configChanged[1] = false; idn = 1;
+  heartbeatState[0].clear(); heartbeatState[1].clear(); heartbeatBody[0].clear(); heartbeatBody[1].clear(); count[0] = count[1] = 0; nextSeq = 1; configChanged[0] = configChanged[1] = false; idn = 1;
   for (int r = 0; r < 2; r++) {
     secret[r] = std::string(r ? "fedcba9876543210" : "0123456789abcdef");
     secret[r] = secret[r] + secret[r] + secret[r] + secret[r];
@@ -187,6 +189,7 @@ inline std::string Backend::handle(const Req &r) {
   if (path == "/heartbeat" && r.method == "POST") {
     if (!hasBody) return error(400, "BAD_REQUEST", "body");
     heartbeatState[role].push_back(bodyStr("state"));
+    heartbeatBody[role] = r.body;
     bool pending = false;
     for (auto &c : cmds) if (c.role == role && (c.status == "pending" || c.status == "delivered") && c.expiresAt > now()) pending = true;
     char b[300];
@@ -264,7 +267,7 @@ inline std::string Backend::handle(const Req &r) {
     const Prog *pr = nullptr;
     for (auto &x : progs[role]) if (x.id == prog) pr = &x;
     if (!pr || !pr->active) return error(422, "PROGRAM_NOT_AVAILABLE", "program");
-    for (auto &p : pays) if (p.role == role && p.status == "pending") return error(409, "MACHINE_BUSY", "busy");
+    for (auto &p : pays) if (p.role == role && p.status == "pending") return error(409, "MACHINE_RESERVED", "Mesin sedang menunggu pembayaran lain");   // as the real backend (payment/service.ts)
     for (auto &c : cmds) if (c.role == role && (c.status == "started" || c.status == "delivered" || c.status == "pending") && c.expiresAt > now()) return error(409, "MACHINE_BUSY", "busy");
     Pay p; p.id = newId("pay"); p.ref = ref; p.programId = prog; p.status = "pending"; p.role = role; p.amount = pr->price; p.expiresAt = now() + 300; p.paidAt = 0;
     p.qr = !qrOverride.empty() ? qrOverride : "00020101021226590013ID.CO.EXAMPLE.WWW0118" + std::string(40, '9') + "5204581253033605405" + std::to_string(pr->price) + "5802ID5909KIOSUJI6007BANDUNG6304ABCD";
@@ -290,6 +293,7 @@ inline std::string Backend::handle(const Req &r) {
 // ---------------------------------------------------------------- the fake connection to it
 struct Conn : mh::Transport {
   int opens = 0, requests = 0;
+  bool staleNext = false;                   // the next request on an open connection finds it dead (a kept-alive socket the server or a NAT dropped)
   bool isUp = false, failOpen = false, closeAfterReply = false, chunkedReplies = false, closing = false;
   size_t maxRecv = 100000;                  // a reply arrives in pieces of at most this many bytes
   std::string in, out;
@@ -306,6 +310,7 @@ struct Conn : mh::Transport {
   uint32_t now() override { return FAKE_MS; }
   int send(const uint8_t *b, size_t n) override {
     if (!isUp) return -1;
+    if (staleNext) { staleNext = false; isUp = false; return -1; }
     in.append((const char *)b, n);
     size_t he = in.find("\r\n\r\n");
     if (he == std::string::npos) return (int)n;
@@ -383,6 +388,9 @@ void log(const char *fmt, ...) {
 }
 uint32_t load(const char *k, uint32_t def) { auto it = fake::g_store.find(k); return it == fake::g_store.end() ? def : it->second; }
 void save(const char *k, uint32_t v) { fake::g_store[k] = v; }
+bool loadStr(const char *k, char *out, size_t n) { auto it = fake::g_strStore.find(k); if (it == fake::g_strStore.end() || !n) { if (n) out[0] = 0; return false; } snprintf(out, n, "%s", it->second.c_str()); return true; }
+void saveStr(const char *k, const char *v) { if (v && *v) fake::g_strStore[k] = v; else fake::g_strStore.erase(k); }
+void heap(uint32_t *f, uint32_t *b) { *f = 100000; *b = 40000; }
 void lock() {}
 void unlock() {}
 }  // namespace mp

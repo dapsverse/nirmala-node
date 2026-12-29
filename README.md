@@ -13,7 +13,7 @@ docs/          relay-protocol.md                  the ESP32 <-> relay controller
 docs/img/      screenshots (screens = kiosk, dashboard = OTA dashboard: every page) and wiring / pinout drawings
 ota-server/    self-hosted OTA backend            (Node + SQLite, serves manifest.json / firmware.bin) -> ota-server/README.md
 ota-dashboard/ the Nirmala node website           (Next.js, one Vercel app: landing page, flasher + relay tester, admin login, OTA dashboard) -> ota-dashboard/README.md
-tools/         release.py (kiosk release builder), build_flasher.py (builds the firmware the flasher writes), relay_sim.py (relay controller simulator), dashboard-shots/ (regenerates the dashboard screenshots),
+tools/         release.py (kiosk release builder), build_flasher.py (builds the firmware the flasher writes), build_ota.py (builds the OTA files into dist/ota, publishes only with --publish --yes-i-am-sure), relay_sim.py (relay controller simulator), dashboard-shots/ (regenerates the dashboard screenshots),
                sim/ (renders the kiosk screens on a PC), diagrams/ (generates the SVG drawings)
 .github/       CI (build + tests + the site build), the release workflows and the GitHub Pages redirect
 washable.code-workspace   VS Code multi-root workspace (one PlatformIO project per folder)

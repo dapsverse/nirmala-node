@@ -19,7 +19,7 @@ static void fresh(bool washer = true, bool dryer = true) {
   mapiTestReset();
   backend.reset();
   conn = fake::Conn();
-  fake::g_ms = 100000; fake::g_link = true; fake::g_memory = true; fake::g_store.clear(); fake::g_logLines.clear();
+  fake::g_ms = 100000; fake::g_link = true; fake::g_memory = true; fake::g_store.clear(); fake::g_strStore.clear(); fake::g_logLines.clear();
   MapiSettings s = { "", backend.outlet.c_str(), backend.setCode.c_str(), washer ? backend.secret[0].c_str() : "", dryer ? backend.secret[1].c_str() : "", "1.6.0" };
   mapiConfigure(s);
 }
@@ -175,6 +175,35 @@ static void testTime() {
 }
 
 // ================================================================ flows
+static void testHeartbeatBody() {
+  printf("heartbeat body: cmd and boot_s\n");
+  char b[288];
+  hbBody(b, sizeof b, "1.8.4", "idle", "", 7, "", 12);
+  CHECK(!strcmp(b, "{\"fw\":\"1.8.4\",\"state\":\"idle\",\"last_seq\":7,\"boot_s\":12}"), "idle: no cmd, boot_s present");
+  hbBody(b, sizeof b, "1.8.4", "running", "v9", 7, "cmd_abc123", 345);
+  CHECK(!strcmp(b, "{\"fw\":\"1.8.4\",\"state\":\"running\",\"config_version\":\"v9\",\"last_seq\":7,\"cmd\":\"cmd_abc123\",\"boot_s\":345}"), "running with cmd");
+  hbBody(b, sizeof b, "1.8.4", "running", "", 7, "", 5);
+  CHECK(!strstr(b, "\"cmd\""), "running but id unknown (old stored job): no cmd");
+  hbBody(b, sizeof b, "1.8.4", "idle", "", 7, "stale", 5);
+  CHECK(!strstr(b, "\"cmd\""), "cmd only while running");
+  char fw[16], ver[24], cmd[40], st[20];
+  memset(fw, 'f', 15); fw[15] = 0; memset(ver, 'v', 23); ver[23] = 0; memset(cmd, 'c', 39); cmd[39] = 0; strcpy(st, "awaiting_payment");
+  strcpy(st, "running");
+  hbBody(b, sizeof b, fw, st, ver, 4294967295UL, cmd, 4294967295UL);
+  CHECK(strlen(b) < sizeof b - 20 && b[strlen(b) - 1] == '}', "worst case fits with room to spare");
+  printf("  worst-case heartbeat body: %d bytes of %d\n", (int)strlen(b), (int)sizeof b);
+}
+
+static void testHeartbeatLive() {
+  printf("heartbeat live: running machine reports its command\n");
+  fresh();
+  waitFor(bothReady, 8000);
+  mapiSetRunCmd(0, "cmd_live_1"); mapiSetState(0, "running");
+  backend.heartbeatBody[0].clear();
+  run(25000);
+  CHECK(backend.heartbeatBody[0].find("\"state\":\"running\"") != std::string::npos && backend.heartbeatBody[0].find("\"cmd\":\"cmd_live_1\"") != std::string::npos && backend.heartbeatBody[0].find("\"boot_s\":") != std::string::npos, "washer heartbeat carries state, cmd and boot_s");
+  CHECK(backend.heartbeatBody[1].find("\"cmd\"") == std::string::npos && backend.heartbeatBody[1].find("\"boot_s\":") != std::string::npos, "idle dryer: boot_s only");
+}
 static void testBoot() {
   printf("boot: heartbeat, programs, events\n");
   fresh();
@@ -562,12 +591,170 @@ static void testFastPoll() {
   CHECK(fake::g_ms - t0 <= 3600, "a cashier start is picked up within one poll interval (3 s)");
 }
 
+static void testLinkInfo() {
+  printf("backend link summary\n");
+  fresh();
+  MapiLinkInfo i0 = mapiLinkInfo(0);
+  CHECK(i0.ready && !i0.tried && mapiLinkSummary(i0).state == ML_NONE, "configured but nothing sent yet: Belum ada");
+  settle();
+  for (int r = 0; r < 2; r++) {
+    MapiLinkInfo i = mapiLinkInfo(r);
+    MapiLinkView v = mapiLinkSummary(i);
+    CHECK(v.state == ML_OK && i.hbStatus == 200 && i.failStreak == 0 && i.okCount >= 1 && i.okAgoS < MAPI_LINK_OK_S, "after boot both machines show OK");
+    CHECK(i.cfgStatus == 200 && i.cmdStatus == 200, "config and commands status are kept");
+  }
+  char host[64], sc[20];
+  mapiLinkTarget(host, sizeof host, sc, sizeof sc);
+  CHECK(!strcmp(host, "backend-nirmalah.web.id") && sc[0], "host name and set code, no secret");
+  CHECK(!strstr(host, backend.secret[0].c_str()) && !strstr(sc, backend.secret[0].c_str()), "the secret is not part of what the screen can read");
+  // the server cannot be reached: status 0, failures count up, the last good time is kept
+  conn.failOpen = true; conn.close();
+  run(70000);
+  MapiLinkInfo d = mapiLinkInfo(0);
+  CHECK(d.hbStatus == 0 && d.failStreak >= 2 && mapiLinkSummary(d).state == ML_FAIL && mapiLinkSummary(d).reason == MLR_NET, "no connection: status 0, Gagal / tidak ada koneksi");
+  CHECK(d.okCount >= 1 && d.okAgoS >= 60, "the last good time is kept");
+  conn.failOpen = false;
+  // the server answers with an error
+  backend.forceStatus = 403; backend.forceCode = "MACHINE_DISABLED";
+  run(90000);
+  d = mapiLinkInfo(0);
+  CHECK(d.hbStatus == 403 && mapiLinkSummary(d).reason == MLR_403 && d.failStreak >= 1, "403: machine disabled");
+  backend.forceStatus = 503; backend.forceCode = "UNAVAILABLE";
+  run(90000);
+  d = mapiLinkInfo(0);
+  CHECK(d.hbStatus == 503 && mapiLinkSummary(d).reason == MLR_5XX, "503: server");
+  backend.forceStatus = 0;
+  run(90000);
+  MapiLinkInfo u = mapiLinkInfo(0);
+  CHECK(mapiLinkSummary(u).state == ML_OK && u.failStreak == 0, "back: OK again, streak reset");
+  // Wi-Fi gone: nothing is sent, after 60 s the last good heartbeat counts as stale
+  fake::g_link = false;
+  run(65000);
+  CHECK(mapiLinkSummary(mapiLinkInfo(0)).reason == MLR_STALE, "Wi-Fi lost: no new reply");
+  fake::g_link = true;
+  // a machine without a secret is not served
+  fresh(true, false);
+  settle();
+  CHECK(!mapiLinkInfo(1).ready && mapiLinkSummary(mapiLinkInfo(1)).state == ML_NONE && mapiLinkSummary(mapiLinkInfo(0)).state == ML_OK, "no secret: Belum ada, the other machine is fine");
+  // log lines on change only
+  int hb = 0;
+  for (auto &l : fake::g_logLines) if (l.find("API: hb ") != std::string::npos) hb++;
+  CHECK(hb >= 1 && hb <= 2, "heartbeat log lines are on change only");
+}
+
+// pure summary table
+static void testLinkSummary() {
+  printf("link summary table\n");
+  MapiLinkInfo i; memset(&i, 0, sizeof i);
+  i.ready = true; i.tried = true; i.okAgoS = 0xFFFFFFFFu;
+  struct { uint16_t st; MapiLinkReason r; } t[] = { { 0, MLR_NET }, { 401, MLR_401 }, { 403, MLR_403 }, { 404, MLR_404 }, { 500, MLR_5XX }, { 503, MLR_5XX }, { 418, MLR_OTHER } };
+  for (auto &x : t) { i.hbStatus = x.st; MapiLinkView v = mapiLinkSummary(i); CHECK(v.state == ML_FAIL && v.reason == x.r && *mapiLinkReasonText(v.reason), "failure reason"); }
+  i.hbStatus = 200; i.okAgoS = 59;  CHECK(mapiLinkSummary(i).state == ML_OK, "59 s: OK");
+  i.okAgoS = 60; CHECK(mapiLinkSummary(i).state == ML_FAIL && mapiLinkSummary(i).reason == MLR_STALE, "60 s: stale");
+  i.ready = false; CHECK(mapiLinkSummary(i).state == ML_NONE, "not ready: none");
+}
+
+// ---------------------------------------------------------------- robustness of the payment path
+static bool anyLog(const char *needle) { for (auto &l : fake::g_logLines) if (l.find(needle) != std::string::npos) return true; return false; }
+
+static void testRobustness() {
+  printf("payment robustness\n");
+  // 1. the kept-alive connection died while it was idle: the first request on it fails at once, the client sends it again on a new connection
+  fresh();
+  waitFor(bothReady, 8000);
+  int opens = conn.opens;
+  conn.staleNext = true;
+  mapiPayStart(0, 0, "pw0000001", 2000);
+  CHECK(waitFor(payPending, 8000), "a dead kept connection: the payment is still made");
+  CHECK(conn.opens == opens + 1 && anyLog("kept connection was dead"), "on one new connection, and it is logged");
+  CHECK(backend.pays.size() == 1, "and not twice");
+  CHECK(anyLog("PAY: POST /machine/v1/payments -> 201") && anyLog("PAY: create finished: HTTP 201"), "the payment steps are logged with HTTP status and time");
+
+  // 2. the id of the waiting payment is kept; a payment that ended leaves nothing behind
+  CHECK(fake::g_strStore["payid"] == "0:" + backend.pays[0].id, "the waiting payment's id is saved");
+  backend.customerPays(backend.pays[0].id);
+  CHECK(waitFor(payPaid, 8000), "paid");
+  run(300);
+  CHECK(fake::g_strStore.count("payid") == 0, "a paid payment is forgotten");
+
+  // 3. the kiosk restarts while a payment waits (the payment is lost on the kiosk, still pending at the server): it cancels it by itself
+  fresh();
+  waitFor(bothReady, 8000);
+  mapiPayStart(0, 0, "pw0000001", 2000);
+  CHECK(waitFor(payPending, 8000), "pending");
+  std::string firstId = backend.pays[0].id;
+  auto kept = fake::g_store;
+  auto keptStr = fake::g_strStore;
+  mapiTestReset();                                         // power cut / restart: the client starts from nothing, NVS stays
+  conn = fake::Conn();
+  fake::g_strStore = keptStr; fake::g_store = kept;
+  { MapiSettings s = { "", backend.outlet.c_str(), backend.setCode.c_str(), backend.secret[0].c_str(), backend.secret[1].c_str(), "1.6.0" }; mapiConfigure(s); }
+  CHECK(waitFor(bothReady, 8000), "online again");
+  run(3000);
+  CHECK(backend.pay(firstId)->status == "cancelled", "the payment left behind is cancelled at the server");
+  CHECK(fake::g_strStore.count("payid") == 0, "and forgotten");
+  CHECK(anyLog("left behind by a restart"), "logged");
+  mapiPayStart(0, 0, "pw0000001", 2000);
+  CHECK(waitFor(payPending, 8000), "a new payment can be made at once (no 409 MACHINE_RESERVED)");
+
+  // 4. the same restart, but the id was never saved (older firmware): MACHINE_RESERVED reaches the screen as a retryable error
+  fresh();
+  waitFor(bothReady, 8000);
+  mapiPayStart(0, 0, "pw0000001", 2000);
+  waitFor(payPending, 8000);
+  fake::g_strStore.clear();
+  mapiTestReset();
+  conn = fake::Conn();
+  { MapiSettings s = { "", backend.outlet.c_str(), backend.setCode.c_str(), backend.secret[0].c_str(), backend.secret[1].c_str(), "1.6.0" }; mapiConfigure(s); }
+  waitFor(bothReady, 8000);
+  mapiPayStart(0, 0, "pw0000001", 2000);
+  MapiPay p;
+  CHECK(waitFor(payFailed, 8000), "no id to cancel: refused");
+  mapiPayGet(&p);
+  CHECK(p.err == ME_RESERVED, "as MACHINE_RESERVED (the screen offers try again)");
+
+  // 5. no memory for TLS: the connection is not opened, the payment fails cleanly and says why
+  fresh();
+  waitFor(bothReady, 8000);
+  conn.close();
+  fake::g_memory = false;
+  mapiPayStart(0, 0, "pw0000001", 2000);
+  CHECK(waitFor(payFailed, 8000), "low memory: the payment fails");
+  CHECK(anyLog("low memory"), "and the log says low memory with the heap figures");
+  fake::g_memory = true;
+  mapiPayForget();
+  run(5000);
+  mapiPayStart(0, 0, "pw0000001", 2000);
+  CHECK(waitFor(payPending, 8000), "memory back: a payment works again");
+
+  // 6. the network task is replaced after a hung call: the payment that was being created fails (try again), a waiting one goes on
+  fresh();
+  waitFor(bothReady, 8000);
+  backend.dropReplies = 1000;
+  mapiPayStart(0, 0, "pw0000001", 2000);
+  run(200);
+  mapiWorkerRestarted();
+  mapiPayGet(&p);
+  CHECK(p.state == MPAY_FAILED && p.err == ME_OFFLINE, "a payment being created fails with a retryable error");
+  CHECK(!mapiPayOpen(), "and no payment is open");
+  backend.dropReplies = 0;
+  mapiPayForget();
+  run(40000);
+  mapiPayStart(0, 0, "pw0000001", 2000);
+  CHECK(waitFor(payPending, 20000), "after the replacement the client works again");
+  mapiWorkerRestarted();
+  CHECK(payPending(), "a waiting payment is not touched by the replacement");
+}
+
 int main() {
+  testRobustness();
   testHashes();
   testJson();
   testHttp();
   testTime();
+  testHeartbeatBody();
   testBoot();
+  testHeartbeatLive();
   testConfigEdge();
   testOneSecret();
   testCashierStart();
@@ -579,6 +766,8 @@ int main() {
   testSecurity();
   testEventsOrder();
   testFastPoll();
+  testLinkInfo();
+  testLinkSummary();
   printf("%d checks, %d failed\n", checks, fails);
   printf(fails ? "MAPI TESTS FAILED\n" : "MAPI TESTS PASSED\n");
   return fails ? 1 : 0;

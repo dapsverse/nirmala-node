@@ -18,6 +18,9 @@ mh::Transport &transport();             // the one connection (it stays open bet
 void log(const char *fmt, ...);         // one line of console text; never given a secret
 uint32_t load(const char *key, uint32_t def);        // small numbers that survive a restart
 void save(const char *key, uint32_t v);
+bool loadStr(const char *key, char *out, size_t n);   // a short text that survives a restart ("" when there is none)
+void saveStr(const char *key, const char *v);
+void heap(uint32_t *freeBytes, uint32_t *largestBlock);   // for the log lines of the payment steps
 void lock();                            // the worker and the screens share one small state
 void unlock();
 

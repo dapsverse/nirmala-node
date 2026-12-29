@@ -167,6 +167,7 @@ static void onFrame(char *body, uint32_t now) {
     if (rp::num(body, "n", &n) && n >= 1 && n <= 2) {
       RlMeter &m = rlMeters[n - 1];
       m = RlMeter();
+      m.atMs = now ? now : 1;                                         // 0 is reserved for "never"
       m.live = rp::num(body, "live", &v) && v;
       if (rp::num(body, "dv", &v)) m.decivolts = (uint16_t)v;
       if (rp::num(body, "ma", &v)) m.milliamps = (uint32_t)v;
@@ -199,7 +200,9 @@ static void onFrame(char *body, uint32_t now) {
     if (rp::num(body, "id", &id)) dropPending((uint16_t)id);
     rp::str(body, "err", rl.lastErr, sizeof rl.lastErr);
     rl.cmdFail++;
-    Serial.printf("RL: nack %s\n", rl.lastErr);
+    static uint32_t nackLogAt = 0, nackHidden = 0;                        // the controller refuses the same hello hundreds of times while it boots: one line per 10 s
+    if (!nackLogAt || now - nackLogAt >= 10000UL) { Serial.printf("RL: nack %s (+%lu not shown)\n", rl.lastErr, (unsigned long)nackHidden); nackLogAt = now ? now : 1; nackHidden = 0; }
+    else nackHidden++;
   } else if (!strcmp(t, "evt")) {
     char e[12] = "", why[12] = "";
     rp::str(body, "e", e, sizeof e);

@@ -16,6 +16,7 @@
  */
 #include <stddef.h>
 #include <stdint.h>
+#include "mapi_link.h"
 
 #define MAPI_ROLES          2          // 0 = washer, 1 = dryer (the same numbers as the job engine's svc)
 #define MAPI_MAX_PROGRAMS   5
@@ -78,6 +79,8 @@ bool mapiAuthFailed();                     // the server refuses the credentials
 void mapiStatusText(char *out, size_t n);  // one short line in English for the serial log, e.g. "online, 1+1 programs"
 enum MapiStatus : uint8_t { MS_NOT_SET, MS_AUTH, MS_OFFLINE, MS_ONLINE };
 MapiStatus mapiStatus();                   // what the information page says, in its own words
+MapiLinkInfo mapiLinkInfo(int role);       // heartbeat health of one machine, for the information page (see mapi_link.h)
+void mapiLinkTarget(char *host, size_t hn, char *setCode, size_t sn);   // host name (no secret, no path) and set code in use; "" when unknown
 unsigned mapiProgramCount(int role);
 uint32_t mapiEpoch();                      // epoch seconds as the server counts them (the clock plus what the server taught us), 0 while the clock is not set
 bool mapiTakePrograms(int role, MapiProgram *out, int *n);   // true once after every change; copies the list
@@ -86,6 +89,12 @@ void mapiOutletName(char *out, size_t n);  // screen.outlet_name of the config (
 void mapiKioskLabel(char *out, size_t n);  // the kiosk's name: machine.label of the config up to its first " - " ("Kiosk1 - Mesin Cuci" gives "Kiosk1"), "" until known
 uint32_t mapiStalledMs();                  // device only: how long the worker task has been inside ONE network call (0 = it is between calls)
 uint8_t mapiStalledOp();                   // device only: which call it is (1 connect, 2 send, 3 receive)
+uint32_t mapiGoodCount();                  // requests the server has answered since boot (grows = the network task is alive and useful)
+bool mapiPayOpen();                        // a payment is being created or waits to be paid
+void mapiWorkerRestarted();                // device only: the network task was replaced after a hung call (fails a payment that was being created)
+bool mapiRestartWorker();                  // device only: replace a hung network task; false when it could not be done safely
+uint8_t mapiRestartsInARow();              // device only: replacements since the last request the server answered                   // device only: which call it is (1 connect, 2 send, 3 receive)
+void mapiSetRunCmd(int role, const char *id);    // id of the START command of the cycle running on this machine ("" = none): sent as "cmd" in the heartbeat while running
 void mapiSetState(int role, const char *state);   // "idle", "running", "awaiting_payment", "error": goes into the heartbeat
 
 // ---- payments (one at a time)
